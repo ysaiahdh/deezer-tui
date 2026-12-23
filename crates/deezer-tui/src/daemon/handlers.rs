@@ -1,0 +1,796 @@
+use super::*;
+
+impl Daemon {
+    /// Selection cursor of the list currently shown by the active tab.
+    pub(super) fn selection_mut(&mut self) -> &mut usize {
+        match self.active_tab {
+            ActiveTab::Search => &mut self.search_selected,
+            ActiveTab::Favorites => &mut self.favorites_selected,
+            ActiveTab::Explore => match self.explore_category {
+                ExploreCategory::Moods => &mut self.moods_selected,
+                ExploreCategory::Categories => &mut self.genres_selected,
+                ExploreCategory::Radios => &mut self.radios_selected,
+            },
+            ActiveTab::Downloads => &mut self.offline_selected,
+        }
+    }
+
+    /// Item count of the list currently shown by the active tab.
+    pub(super) fn current_list_len(&self) -> usize {
+        match self.active_tab {
+            ActiveTab::Search => self.search_display.len(),
+            ActiveTab::Favorites => self.favorites_display.len(),
+            ActiveTab::Explore => match self.explore_category {
+                ExploreCategory::Moods => self.moods.len(),
+                ExploreCategory::Categories => self.genres.len(),
+                ExploreCategory::Radios => self.radios.len(),
+            },
+            ActiveTab::Downloads => match self.offline_category {
+                OfflineCategory::Tracks => self.offline_index.tracks.len(),
+                OfflineCategory::Albums => self.offline_index.albums.len(),
+                OfflineCategory::Playlists => self.offline_index.playlists.len(),
+            },
+        }
+    }
+
+    /// Position of the active tab's category within its `ALL` list, and that
+    /// list's length.
+    pub(super) fn category_position(&self) -> (usize, usize) {
+        fn pos<T: PartialEq>(all: &[T], current: &T) -> (usize, usize) {
+            (
+                all.iter().position(|c| c == current).unwrap_or(0),
+                all.len(),
+            )
+        }
+        match self.active_tab {
+            ActiveTab::Search => pos(&SearchCategory::ALL, &self.search_category),
+            ActiveTab::Favorites => pos(&FavoritesCategory::ALL, &self.favorites_category),
+            ActiveTab::Explore => pos(&ExploreCategory::ALL, &self.explore_category),
+            ActiveTab::Downloads => pos(&OfflineCategory::ALL, &self.offline_category),
+        }
+    }
+
+    /// Switch the active tab's category to `index` in its `ALL` list, resetting
+    /// the selection and kicking off whatever load the new category needs.
+    /// Out-of-range indices and no-op switches are ignored.
+    pub(super) fn set_category_index(&mut self, index: usize) {
+        match self.active_tab {
+            ActiveTab::Search => {
+                let Some(&cat) = SearchCategory::ALL.get(index) else {
+                    return;
+                };
+                if cat == self.search_category {
+                    return;
+                }
+                self.search_category = cat;
+                self.search_selected = 0;
+                if !self.last_search_query.is_empty() {
+                    self.start_search(self.last_search_query.clone());
+                }
+            }
+            ActiveTab::Favorites => {
+                let Some(&cat) = FavoritesCategory::ALL.get(index) else {
+                    return;
+                };
+                if cat == self.favorites_category {
+                    return;
+                }
+                self.favorites_category = cat;
+                self.favorites_selected = 0;
+                self.start_load_favorites_category();
+            }
+            ActiveTab::Explore => {
+                let Some(&cat) = ExploreCategory::ALL.get(index) else {
+                    return;
+                };
+                if cat == self.explore_category {
+                    return;
+                }
+                self.explore_category = cat;
+                if cat == ExploreCategory::Categories
+                    && self.genres.is_empty()
+                    && !self.genres_loading
+                {
+                    self.start_load_genres();
+                }
+            }
+            ActiveTab::Downloads => {
+                let Some(&cat) = OfflineCategory::ALL.get(index) else {
+                    return;
+                };
+                if cat == self.offline_category {
+                    return;
+                }
+                self.offline_category = cat;
+                self.offline_selected = 0;
+            }
+        }
+    }
+
+    pub(super) fn handle_command(&mut self, cmd: Command) {
+        match cmd {
+            Command::GetSnapshot => {} // Snapshot is sent after every command anyway
+            Command::Login { arl } => {
+                self.config.arl = Some(arl.clone());
+                let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                self.start_login(arl);
+            }
+            Command::Search { query } => {
+                self.last_search_query = query.clone();
+                self.start_search(query);
+            }
+            Command::PlayFromSearch { index } => {
+                // All view: play the picked item alone; a track also gets a
+                // mix inspired by it queued up behind it.
+                if self.search_category == SearchCategory::All {
+                    if let Some(item) = self.search_display.get(index) {
+                        if let Some(track) = item.track.clone() {
+                            let with_mix = item.kind() == ItemKind::Track;
+                            self.flow_active = false;
+                            self.active_mood = None;
+                            if let Ok(mut state) = self.player_state.lock() {
+                                state.queue = vec![track.clone()];
+                                state.queue_index = 0;
+                            }
+                            if with_mix {
+                                self.start_seeded_mix(track.track_id.clone());
+                            }
+                            self.start_play_track(track);
+                        }
+                    }
+                    return;
+                }
+                // Try to get a playable track from display items
+                if let Some(item) = self.search_display.get(index) {
+                    if let Some(track) = &item.track {
+                        // Build queue from all playable tracks in search results
+                        let playable: Vec<TrackData> = self
+                            .search_display
+                            .iter()
+                            .filter_map(|d| d.track.clone())
+                            .collect();
+                        let queue_idx = playable
+                            .iter()
+                            .position(|t| t.track_id == track.track_id)
+                            .unwrap_or(0);
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = playable;
+                            state.queue_index = queue_idx;
+                        }
+                        self.start_play_track(track.clone());
+                    }
+                }
+            }
+            Command::PlayFromFavorites { index } => {
+                info!(
+                    index,
+                    favorites_display_len = self.favorites_display.len(),
+                    "PlayFromFavorites"
+                );
+                if let Some(item) = self.favorites_display.get(index) {
+                    if let Some(track) = &item.track {
+                        let playable: Vec<TrackData> = self
+                            .favorites_display
+                            .iter()
+                            .filter_map(|d| d.track.clone())
+                            .collect();
+                        let queue_idx = playable
+                            .iter()
+                            .position(|t| t.track_id == track.track_id)
+                            .unwrap_or(0);
+                        info!(track_id = %track.track_id, title = %track.title, queue_len = playable.len(), queue_idx, "PlayFromFavorites: setting queue and playing");
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = playable;
+                            state.queue_index = queue_idx;
+                        }
+                        self.start_play_track(track.clone());
+                    }
+                }
+            }
+            Command::TogglePause => {
+                if let Some(ref engine) = self.engine {
+                    engine.toggle_pause();
+                }
+            }
+            Command::NextTrack => self.play_next(),
+            Command::PrevTrack => self.play_prev(),
+            Command::SetVolume { volume } => {
+                let volume = volume.clamp(0.0, 1.0);
+                if let Some(ref engine) = self.engine {
+                    engine.set_volume(volume);
+                } else if let Ok(mut state) = self.player_state.lock() {
+                    // No engine yet (nothing playing) — keep state authoritative
+                    // so the UI and MPRIS reflect the new volume.
+                    state.volume = volume;
+                }
+                self.config.volume = volume;
+                let _ = Config::update(|c| c.volume = volume);
+            }
+            Command::SetEqualizer { settings } => {
+                self.eq.apply(&settings);
+                let _ = Config::update(|c| c.equalizer = settings.clone());
+                self.config.equalizer = settings;
+            }
+            Command::SetQuality { quality } => {
+                self.config.quality = quality;
+                let _ = Config::update(|c| c.quality = quality);
+                info!(
+                    quality = quality.as_api_format(),
+                    "preferred quality updated (applies to next track)"
+                );
+            }
+            Command::SeekForward { secs } => {
+                self.seek_relative(secs as i64);
+            }
+            Command::SeekBackward { secs } => {
+                self.seek_relative(-(secs as i64));
+            }
+            Command::SeekAbsolute { secs } => {
+                self.seek_absolute(secs);
+            }
+            Command::Stop => {
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.stop();
+                }
+                self.prefetch = None;
+            }
+            Command::ToggleShuffle => {
+                let (shuffle, queue_len, current) = {
+                    let mut state = self.player_state.lock().unwrap();
+                    state.shuffle = !state.shuffle;
+                    if state.shuffle {
+                        // Turning shuffle on clears repeat: the two are set from
+                        // scratch, and repeat is then free to be re-enabled on
+                        // top of shuffle (repeat does not clear shuffle).
+                        state.repeat = RepeatMode::Off;
+                    }
+                    (state.shuffle, state.queue.len(), state.queue_index)
+                };
+                if shuffle {
+                    // Start a fresh cycle from whatever is playing now.
+                    self.rebuild_shuffle_order(queue_len, current);
+                } else {
+                    self.shuffle_order.clear();
+                    self.shuffle_pos = 0;
+                }
+            }
+            Command::CycleRepeat => {
+                let mut state = self.player_state.lock().unwrap();
+                state.repeat = match state.repeat {
+                    RepeatMode::Off => RepeatMode::Queue,
+                    RepeatMode::Queue => RepeatMode::Track,
+                    RepeatMode::Track => RepeatMode::Off,
+                };
+            }
+            Command::RefreshFavorites => {
+                self.refresh_favorites_category();
+            }
+            Command::SelectUp => {
+                let sel = self.selection_mut();
+                *sel = sel.saturating_sub(1);
+            }
+            Command::SelectDown => {
+                let len = self.current_list_len();
+                let sel = self.selection_mut();
+                if len > 0 {
+                    *sel = (*sel + 1).min(len - 1);
+                }
+            }
+            Command::NextTab => {
+                self.active_tab = match self.active_tab {
+                    ActiveTab::Search => ActiveTab::Favorites,
+                    ActiveTab::Favorites => ActiveTab::Explore,
+                    ActiveTab::Explore => ActiveTab::Downloads,
+                    ActiveTab::Downloads => ActiveTab::Search,
+                };
+            }
+            Command::PrevTab => {
+                self.active_tab = match self.active_tab {
+                    ActiveTab::Search => ActiveTab::Downloads,
+                    ActiveTab::Favorites => ActiveTab::Search,
+                    ActiveTab::Explore => ActiveTab::Favorites,
+                    ActiveTab::Downloads => ActiveTab::Explore,
+                };
+            }
+            Command::NextCategory => {
+                let (idx, count) = self.category_position();
+                self.set_category_index((idx + 1) % count);
+            }
+            Command::PrevCategory => {
+                let (idx, count) = self.category_position();
+                self.set_category_index((idx + count - 1) % count);
+            }
+            Command::SetCategory { index } => self.set_category_index(index),
+            Command::SetTab { tab } => self.active_tab = tab,
+            Command::SelectIndex { index } => {
+                let len = self.current_list_len();
+                let sel = self.selection_mut();
+                if len > 0 {
+                    *sel = index.min(len - 1);
+                }
+            }
+            Command::ShuffleFavorites => {
+                // `self.favorites` is whatever the Favorites tab displays
+                // (Recently Played, …): only trust it on the Tracks category.
+                let favorites = match &self.favorites_cache.tracks {
+                    Some(tracks) => tracks.clone(),
+                    None if self.favorites_category == FavoritesCategory::Tracks => {
+                        self.favorites.clone()
+                    }
+                    None => Vec::new(),
+                };
+                if !favorites.is_empty() {
+                    // Set queue from favorites with shuffle enabled
+                    self.flow_active = false;
+                    self.active_mood = None;
+                    if let Ok(mut state) = self.player_state.lock() {
+                        state.queue = favorites.clone();
+                        state.shuffle = true;
+                        // Same rule as toggling shuffle by hand: enabling it
+                        // clears repeat.
+                        state.repeat = RepeatMode::Off;
+                    }
+                    // Pick a random track to start
+                    use std::collections::hash_map::DefaultHasher;
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    Instant::now().hash(&mut hasher);
+                    let idx = hasher.finish() as usize % favorites.len();
+                    if let Ok(mut state) = self.player_state.lock() {
+                        state.queue_index = idx;
+                    }
+                    // Build the cycle around the track we're about to start.
+                    self.rebuild_shuffle_order(favorites.len(), idx);
+                    if let Some(track) = favorites.get(idx).cloned() {
+                        self.start_play_track(track);
+                    }
+                }
+            }
+            Command::AddFavorite { track_id } => {
+                if !self.favorite_track_ids.contains(&track_id) {
+                    self.favorite_track_ids.push(track_id.clone());
+                }
+                self.start_add_favorite(track_id);
+            }
+            Command::RemoveFavorite { track_id } => {
+                self.favorite_track_ids.retain(|id| id != &track_id);
+                self.start_remove_favorite(track_id);
+            }
+            Command::AddFavoriteArtist { artist_id } => {
+                self.start_add_favorite_artist(artist_id);
+            }
+            Command::RemoveFavoriteArtist { artist_id } => {
+                self.start_remove_favorite_artist(artist_id);
+            }
+            Command::AddFavoriteAlbum { album_id } => {
+                self.start_add_favorite_album(album_id);
+            }
+            Command::RemoveFavoriteAlbum { album_id } => {
+                self.start_remove_favorite_album(album_id);
+            }
+            Command::RequestPlaylists => {
+                self.start_load_playlists();
+            }
+            Command::AddToPlaylist {
+                playlist_id,
+                track_id,
+            } => {
+                self.start_add_to_playlist(playlist_id, track_id);
+            }
+            Command::RemoveFromPlaylist {
+                playlist_id,
+                track_id,
+            } => {
+                self.start_remove_from_playlist(playlist_id, track_id);
+            }
+            Command::CreatePlaylistAndAdd { title, track_id } => {
+                self.start_create_playlist_and_add(title, track_id);
+            }
+            Command::RenamePlaylist {
+                playlist_id,
+                new_title,
+            } => {
+                self.start_rename_playlist(playlist_id, new_title);
+            }
+            Command::DeletePlaylist { playlist_id } => {
+                self.start_delete_playlist(playlist_id);
+            }
+            Command::DislikeTrack { track_id } => {
+                self.start_dislike_track(track_id);
+            }
+            Command::PlayNext { track } => {
+                if let Ok(mut state) = self.player_state.lock() {
+                    let insert_idx = state.queue_index + 1;
+                    if insert_idx <= state.queue.len() {
+                        state.queue.insert(insert_idx, track.clone());
+                    } else {
+                        state.queue.push(track.clone());
+                    }
+                }
+                self.status_msg = Some(t().status_play_next.into());
+            }
+            Command::AddToQueue { track } => {
+                if let Ok(mut state) = self.player_state.lock() {
+                    state.queue.push(track.clone());
+                }
+                self.status_msg = Some(t().status_added_to_queue.into());
+            }
+            Command::PlayFromQueue { index } => {
+                let track = {
+                    let mut state = self.player_state.lock().unwrap();
+                    if let Some(track) = state.queue.get(index).cloned() {
+                        state.queue_index = index;
+                        Some(track)
+                    } else {
+                        None
+                    }
+                };
+                // Jumping straight to a track moves the shuffle cycle to it, so
+                // next/prev continue from where the user actually is.
+                if let Some(pos) = self.shuffle_order.iter().position(|&i| i == index) {
+                    self.shuffle_pos = pos;
+                }
+                if let Some(track) = track {
+                    self.start_play_track(track);
+                }
+            }
+            Command::RemoveFromQueue { index } => {
+                if let Ok(mut state) = self.player_state.lock() {
+                    if index < state.queue.len() && index != state.queue_index {
+                        state.queue.remove(index);
+                        // Adjust queue_index if the removed track was before the current one
+                        if index < state.queue_index {
+                            state.queue_index = state.queue_index.saturating_sub(1);
+                        }
+                    }
+                }
+            }
+            Command::StartMix { track_id } => {
+                self.start_mix(track_id);
+            }
+            Command::StartFlow => {
+                self.flow_active = false;
+                self.active_mood = None;
+                self.start_flow();
+            }
+            Command::GetAlbumDetail { album_id } => {
+                self.start_load_album_detail(album_id);
+            }
+            Command::GetArtistDetail { artist_id } => {
+                self.start_load_artist_detail(artist_id);
+            }
+            Command::PlayFromArtist { index } => {
+                if let Some(ref detail) = self.artist_detail {
+                    if let Some(track) = detail.top_tracks.get(index).cloned() {
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = detail.top_tracks.clone();
+                            state.queue_index = index;
+                        }
+                        self.start_play_track(track);
+                    }
+                }
+            }
+            Command::OpenArtistAlbum { index } => {
+                if let Some(ref detail) = self.artist_detail {
+                    let albums = detail.albums_for_tab(self.artist_detail_sub_tab);
+                    if let Some(album) = albums.get(index) {
+                        let album_id = album.album_id.clone();
+                        self.start_load_album_detail(album_id);
+                    }
+                }
+            }
+            Command::PlayFromAlbum { index } => {
+                if let Some(ref detail) = self.album_detail {
+                    if let Some(track) = detail.tracks.get(index).cloned() {
+                        // Set queue from album tracks
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = detail.tracks.clone();
+                            state.queue_index = index;
+                        }
+                        self.start_play_track(track);
+                    }
+                }
+            }
+            Command::GetPlaylistDetail { playlist_id } => {
+                self.start_load_playlist_detail(playlist_id);
+            }
+            Command::GetShowDetail { show_id } => {
+                self.start_load_show_detail(show_id);
+            }
+            Command::PlayFromPlaylist { index, order } => {
+                if let Some(ref detail) = self.playlist_detail {
+                    if let Some(track) = detail.tracks.get(index).cloned() {
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        let (queue, queue_index) = playlist_queue(&detail.tracks, index, &order);
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = queue;
+                            state.queue_index = queue_index;
+                        }
+                        self.start_play_track(track);
+                    }
+                }
+            }
+            Command::GetGenreDetail { genre_id, name } => {
+                self.start_load_genre_detail(genre_id, name);
+            }
+            Command::PlayFromGenreTrack { index } => {
+                if let Some(ref detail) = self.genre_detail {
+                    if let Some(track) = detail.tracks.get(index).cloned() {
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = detail.tracks.clone();
+                            state.queue_index = index;
+                        }
+                        self.start_play_track(track);
+                    }
+                }
+            }
+            Command::PlayFromGenreRadio { index } => {
+                if let Some(ref detail) = self.genre_detail {
+                    if let Some(radio) = detail.radios.get(index) {
+                        let radio_id = radio.id;
+                        self.start_play_radio(radio_id);
+                    }
+                }
+            }
+            Command::Logout => {
+                // Clear ARL, stop playback, return to login screen
+                self.config.arl = None;
+                let _ = Config::update(|c| c.arl = None);
+                self.screen = Screen::Login;
+                self.user_name = None;
+                self.master_key = None;
+                self.engine = None;
+                if let Ok(mut state) = self.player_state.lock() {
+                    state.status = PlaybackStatus::Stopped;
+                    state.current_track = None;
+                    state.queue.clear();
+                    state.queue_index = 0;
+                }
+                self.search_results.clear();
+                self.search_display.clear();
+                self.favorites.clear();
+                self.favorites_display.clear();
+                self.radios.clear();
+                self.genres.clear();
+                self.genre_detail = None;
+                self.playlists.clear();
+                self.nav_overlay = None;
+                self.nav_overlay_stack.clear();
+                self.status_msg = None;
+                self.login_error = None;
+                self.login_loading = false;
+            }
+            Command::LoadRadios => {
+                self.start_load_radios();
+            }
+            Command::PlayFromRadio { index } => {
+                if let Some(radio) = self.radios.get(index) {
+                    let radio_id = radio.id;
+                    self.start_play_radio(radio_id);
+                }
+            }
+            Command::LoadMoods => {
+                self.start_load_moods();
+            }
+            Command::PlayFromMood { index } => {
+                if let Some(mood) = self.moods.get(index).cloned() {
+                    self.flow_active = false;
+                    let core_mood = deezer_core::api::models::MoodItem {
+                        id: mood.id,
+                        title: mood.title,
+                        target: mood.target,
+                        radio_id: mood.radio_id,
+                    };
+                    self.start_play_mood(core_mood, false);
+                }
+            }
+            Command::LoadGenres => {
+                self.start_load_genres();
+            }
+            Command::DownloadOffline { track } => {
+                self.start_download_offline(track);
+            }
+            Command::DownloadAlbumOffline { album_id } => {
+                self.start_download_album_offline(album_id);
+            }
+            Command::DownloadPlaylistOffline { playlist_id } => {
+                self.start_download_playlist_offline(playlist_id);
+            }
+            Command::RemoveOfflineTrack { track_id } => {
+                self.offline_index.remove_track(&track_id);
+                let _ = self.offline_index.save();
+                self.status_msg = Some(t().status_removed_offline.into());
+            }
+            Command::RemoveOfflineAlbum { album_id } => {
+                self.offline_index.remove_album(&album_id);
+                let _ = self.offline_index.save();
+                self.status_msg = Some(t().status_removed_offline.into());
+            }
+            Command::RemoveOfflinePlaylist { playlist_id } => {
+                self.offline_index.remove_playlist(&playlist_id);
+                let _ = self.offline_index.save();
+                self.status_msg = Some(t().status_removed_offline.into());
+            }
+            Command::PlayFromOffline { index } => {
+                let tracks: Vec<TrackData> = self
+                    .offline_index
+                    .tracks
+                    .iter()
+                    .map(|ot| ot.track.clone())
+                    .collect();
+                if let Some(track) = tracks.get(index).cloned() {
+                    self.flow_active = false;
+                    self.active_mood = None;
+                    if let Ok(mut state) = self.player_state.lock() {
+                        state.queue = tracks;
+                        state.queue_index = index;
+                    }
+                    self.start_play_offline_track(track);
+                }
+            }
+            Command::PlayOfflineAlbum {
+                album_id,
+                track_index,
+            } => {
+                if let Some(album) = self
+                    .offline_index
+                    .albums
+                    .iter()
+                    .find(|a| a.album_id == album_id)
+                {
+                    let tracks = album.tracks.clone();
+                    if let Some(track) = tracks.get(track_index).cloned() {
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = tracks;
+                            state.queue_index = track_index;
+                        }
+                        self.start_play_offline_track(track);
+                    }
+                }
+            }
+            Command::PlayOfflinePlaylist {
+                playlist_id,
+                track_index,
+            } => {
+                if let Some(playlist) = self
+                    .offline_index
+                    .playlists
+                    .iter()
+                    .find(|p| p.playlist_id == playlist_id)
+                {
+                    let tracks = playlist.tracks.clone();
+                    if let Some(track) = tracks.get(track_index).cloned() {
+                        self.flow_active = false;
+                        self.active_mood = None;
+                        if let Ok(mut state) = self.player_state.lock() {
+                            state.queue = tracks;
+                            state.queue_index = track_index;
+                        }
+                        self.start_play_offline_track(track);
+                    }
+                }
+            }
+            Command::PushNavOverlay(nav) => {
+                if let Some(current) = self.nav_overlay.take() {
+                    self.nav_overlay_stack.push(current);
+                }
+                self.nav_overlay = Some(nav);
+            }
+            Command::PopNavOverlay => {
+                self.nav_overlay = self.nav_overlay_stack.pop();
+            }
+            Command::ClearNavOverlayStack => {
+                self.nav_overlay = None;
+                self.nav_overlay_stack.clear();
+            }
+            Command::Shutdown => {
+                // Handled in the main loop
+            }
+        }
+    }
+
+    pub(super) fn snapshot(&self) -> DaemonSnapshot {
+        let state = self.player_state.lock().unwrap();
+        DaemonSnapshot {
+            screen: self.screen,
+            active_tab: self.active_tab,
+            status: state.status,
+            current_track: state.current_track.clone(),
+            quality: state.quality,
+            position_secs: state.position_secs,
+            duration_secs: state.duration_secs,
+            volume: state.volume,
+            shuffle: state.shuffle,
+            repeat: state.repeat,
+            equalizer: self.config.equalizer.clone(),
+            queue: state.queue.clone(),
+            queue_index: state.queue_index,
+            search_results: self.search_results.clone(),
+            search_selected: self.search_selected,
+            search_loading: self.search_loading,
+            search_category: self.search_category,
+            search_display: self.search_display.clone(),
+            favorites: self.favorites.clone(),
+            favorites_selected: self.favorites_selected,
+            favorites_loading: self.favorites_loading,
+            favorites_category: self.favorites_category,
+            favorites_display: self.favorites_display.clone(),
+            favorite_track_ids: self.favorite_track_ids.clone(),
+            favorite_artist_ids: self.favorite_artist_ids.clone(),
+            favorite_album_ids: self.favorite_album_ids.clone(),
+            offline_category: self.offline_category,
+            offline_tracks: {
+                // Tracks listed on their own: those not covered by a downloaded
+                // album or playlist.
+                let grouped_track_ids: std::collections::HashSet<&str> = self
+                    .offline_index
+                    .albums
+                    .iter()
+                    .flat_map(|a| a.tracks.iter().map(|t| t.track_id.as_str()))
+                    .chain(
+                        self.offline_index
+                            .playlists
+                            .iter()
+                            .flat_map(|p| p.tracks.iter().map(|t| t.track_id.as_str())),
+                    )
+                    .collect();
+                self.offline_index
+                    .tracks
+                    .iter()
+                    .filter(|t| !grouped_track_ids.contains(t.track.track_id.as_str()))
+                    .cloned()
+                    .collect()
+            },
+            offline_albums: self.offline_index.albums.clone(),
+            offline_playlists: self.offline_index.playlists.clone(),
+            offline_selected: self.offline_selected,
+            offline_loading: self.offline_loading,
+            offline_track_ids: self.offline_index.track_ids(),
+            explore_category: self.explore_category,
+            radios: self.radios.clone(),
+            radios_selected: self.radios_selected,
+            radios_loading: self.radios_loading,
+            moods: self.moods.clone(),
+            moods_selected: self.moods_selected,
+            moods_loading: self.moods_loading,
+            genres: self.genres.clone(),
+            genres_selected: self.genres_selected,
+            genres_loading: self.genres_loading,
+            playlists: self.playlists.clone(),
+            album_detail: self.album_detail.clone(),
+            album_detail_selected: self.album_detail_selected,
+            album_detail_loading: self.album_detail_loading,
+            artist_detail: self.artist_detail.clone(),
+            artist_detail_selected: self.artist_detail_selected,
+            artist_detail_loading: self.artist_detail_loading,
+            artist_detail_sub_tab: self.artist_detail_sub_tab,
+            playlist_detail: self.playlist_detail.clone(),
+            playlist_detail_selected: self.playlist_detail_selected,
+            playlist_detail_loading: self.playlist_detail_loading,
+            genre_detail: self.genre_detail.clone(),
+            genre_detail_loading: self.genre_detail_loading,
+            nav_overlay: self.nav_overlay.clone(),
+            nav_overlay_stack: self.nav_overlay_stack.clone(),
+            status_msg: self.status_msg.clone(),
+            login_error: self.login_error.clone(),
+            login_loading: self.login_loading,
+            user_name: self.user_name.clone(),
+            is_offline: self.is_offline,
+        }
+    }
+
+    // --- Async actions ---
+}

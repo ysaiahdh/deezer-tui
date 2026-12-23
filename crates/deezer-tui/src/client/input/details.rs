@@ -1,0 +1,1096 @@
+use super::super::*;
+
+impl Client {
+    /// Handle key events when an overlay is open.
+    pub(super) fn handle_overlay_key(&mut self, key: KeyEvent) -> KeyAction {
+        let vim_keys = self.view.vim_keys;
+        let overlay = self.view.overlay.as_mut().unwrap();
+        match overlay {
+            Overlay::Help { scroll } => {
+                match key.code {
+                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?') => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *scroll += 1;
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *scroll = scroll.saturating_sub(1);
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::Info { scroll } => {
+                // Scrolls the release notes; the draw pass clamps the offset.
+                let page = crate::ui::popup::RELEASE_NOTES_HEIGHT as usize;
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter | KeyCode::Char('i') => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => *scroll += 1,
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *scroll = scroll.saturating_sub(1);
+                    }
+                    KeyCode::PageDown => *scroll += page,
+                    KeyCode::PageUp => *scroll = scroll.saturating_sub(page),
+                    KeyCode::Home => *scroll = 0,
+                    KeyCode::End => *scroll = usize::MAX,
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::Settings { selected } => {
+                const SETTINGS_COUNT: usize = 9;
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (*selected + 1).min(SETTINGS_COUNT - 1);
+                    }
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if *selected == 5 => {
+                        self.view.vim_keys = !self.view.vim_keys;
+                        let _ = Config::update(|c| c.vim_keys = self.view.vim_keys);
+                    }
+                    KeyCode::Enter => {
+                        match *selected {
+                            0 => {
+                                // Keyboard shortcuts
+                                self.view.push_overlay(Overlay::Help { scroll: 0 });
+                                return KeyAction::Continue;
+                            }
+                            1 => {
+                                // Themes
+                                let current = Theme::current();
+                                let idx =
+                                    ThemeId::ALL.iter().position(|&t| t == current).unwrap_or(0);
+                                self.view
+                                    .push_overlay(Overlay::ThemePicker { selected: idx });
+                                return KeyAction::Continue;
+                            }
+                            2 => {
+                                // Audio quality
+                                let current = self.view.quality;
+                                let idx = AudioQuality::ALL
+                                    .iter()
+                                    .position(|&q| q == current)
+                                    .unwrap_or(1);
+                                self.view
+                                    .push_overlay(Overlay::QualityPicker { selected: idx });
+                                return KeyAction::Continue;
+                            }
+                            3 => {
+                                // Equalizer
+                                self.view.push_overlay(Overlay::Equalizer { column: 1 });
+                                return KeyAction::Continue;
+                            }
+                            4 => {
+                                // Language
+                                let current = i18n::current_locale();
+                                let idx =
+                                    Locale::ALL.iter().position(|&l| l == current).unwrap_or(0);
+                                self.view
+                                    .push_overlay(Overlay::LanguagePicker { selected: idx });
+                                return KeyAction::Continue;
+                            }
+                            5 => {
+                                // Vim navigation keys toggle
+                                self.view.vim_keys = !self.view.vim_keys;
+                                let _ = Config::update(|c| c.vim_keys = self.view.vim_keys);
+                                return KeyAction::Continue;
+                            }
+                            6 => {
+                                // Logout
+                                self.view.pop_overlay();
+                                return KeyAction::SendCommand(Command::Logout);
+                            }
+                            7 => {
+                                // Send to background
+                                return KeyAction::Detach;
+                            }
+                            8 => {
+                                // Quit
+                                return KeyAction::Quit;
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+                // Also close on Ctrl+O
+                if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                    self.view.pop_overlay();
+                }
+                KeyAction::Continue
+            }
+            Overlay::LanguagePicker { selected } => {
+                let count = Locale::ALL.len();
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (*selected + 1).min(count - 1);
+                    }
+                    KeyCode::Enter => {
+                        let locale = Locale::ALL[*selected];
+                        i18n::set(locale);
+                        let _ = Config::update(|c| c.language = Some(locale.as_str().to_string()));
+                        self.view.pop_overlay();
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::Equalizer { column } => {
+                let col = *column;
+                let mut eq = self.view.equalizer.clone();
+                // Gain of the focused column, and a setter writing it back.
+                let current = match col.checked_sub(1) {
+                    Some(band) => eq.gains[band],
+                    None => eq.preamp,
+                }
+                .round();
+                let set = |eq: &mut EqSettings, db: f32| match col.checked_sub(1) {
+                    Some(band) => eq.set_gain(band, db),
+                    None => eq.set_preamp(db),
+                };
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.view.pop_overlay();
+                        return KeyAction::Continue;
+                    }
+                    code if ViewState::nav_left(code, vim_keys) => {
+                        *column = col.saturating_sub(1);
+                        return KeyAction::Continue;
+                    }
+                    code if ViewState::nav_right(code, vim_keys) => {
+                        *column = (col + 1).min(EQ_BAND_COUNT);
+                        return KeyAction::Continue;
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        set(&mut eq, current + 1.0);
+                        eq.enabled = true;
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        set(&mut eq, current - 1.0);
+                        eq.enabled = true;
+                    }
+                    KeyCode::Char('0') => {
+                        set(&mut eq, 0.0);
+                    }
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        eq.enabled = !eq.enabled;
+                    }
+                    KeyCode::Char('p') | KeyCode::Char('P') => {
+                        let presets = EqPreset::ALL;
+                        let n = presets.len();
+                        // From `Custom` (not in the list), `p` starts at the first preset.
+                        let next = match presets.iter().position(|&p| p == eq.preset) {
+                            Some(i) if key.code == KeyCode::Char('P') => (i + n - 1) % n,
+                            Some(i) => (i + 1) % n,
+                            None => 0,
+                        };
+                        eq.apply_preset(presets[next]);
+                        eq.enabled = true;
+                    }
+                    // Volume, next/prev, shuffle, repeat, like keep working
+                    // (Space stays the EQ on/off toggle above).
+                    code => {
+                        return self
+                            .player_control_action(code)
+                            .unwrap_or(KeyAction::Continue)
+                    }
+                }
+                // Optimistic update so the bars move before the daemon's snapshot.
+                self.view.equalizer = eq.clone();
+                KeyAction::SendCommand(Command::SetEqualizer { settings: eq })
+            }
+            Overlay::QualityPicker { selected } => {
+                let count = AudioQuality::ALL.len();
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (*selected + 1).min(count - 1);
+                    }
+                    KeyCode::Enter => {
+                        let quality = AudioQuality::ALL[*selected];
+                        self.view.pop_overlay();
+                        return KeyAction::SendCommand(Command::SetQuality { quality });
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::AlbumDetail { .. } => self.handle_album_detail_key(key),
+            Overlay::ArtistDetail => self.handle_artist_detail_key(key),
+            Overlay::PlaylistDetail { .. } => self.handle_playlist_detail_key(key),
+            Overlay::ShowDetail { .. } => self.handle_show_detail_key(key),
+            Overlay::GenreDetail { .. } => self.handle_genre_detail_key(key),
+            Overlay::WaitingList { .. } => self.handle_waiting_list_key(key),
+            Overlay::OfflineDetail { .. } => self.handle_offline_detail_key(key),
+            Overlay::ThemePicker { selected } => {
+                let count = ThemeId::ALL.len();
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        // Save transparency then go back to settings
+                        let _ = Config::update(|c| c.bg_transparency = Theme::transparency());
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = selected.saturating_sub(1);
+                        Theme::set(ThemeId::ALL[*selected]);
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (*selected + 1).min(count - 1);
+                        Theme::set(ThemeId::ALL[*selected]);
+                    }
+                    KeyCode::Left => {
+                        // Transparency is a toggle: knob left = off.
+                        Theme::set_transparency(0);
+                    }
+                    KeyCode::Right => {
+                        // Transparency is a toggle: knob right = on.
+                        Theme::set_transparency(100);
+                    }
+                    KeyCode::Enter => {
+                        // Confirm selection, save theme + transparency to config, back to settings
+                        let theme_id = ThemeId::ALL[*selected];
+                        let _ = Config::update(|c| {
+                            c.theme = Some(theme_id.as_str().to_string());
+                            c.bg_transparency = Theme::transparency();
+                        });
+                        self.view.pop_overlay();
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::UpdateAvailable {
+                version,
+                download_url,
+                selected,
+            } => {
+                const UPDATE_OPTIONS: usize = 3;
+                match key.code {
+                    KeyCode::Esc => {
+                        self.view.pop_overlay();
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (*selected + 1).min(UPDATE_OPTIONS - 1);
+                    }
+                    KeyCode::Enter => match *selected {
+                        0 => {
+                            let ver = version.clone();
+                            let url = download_url.clone();
+                            return KeyAction::PerformUpdate {
+                                version: ver,
+                                download_url: url,
+                            };
+                        }
+                        1 => {
+                            // "Later" — dismiss for this session
+                            self.view.pop_overlay();
+                        }
+                        2 => {
+                            // "Never ask again" — persist to config
+                            let _ = Config::update(|c| c.skip_update_check = true);
+                            self.view.pop_overlay();
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::Updating { .. } => {
+                // Ignore all keys while update is in progress
+                KeyAction::Continue
+            }
+        }
+    }
+
+    /// Handle key events in the offline album/playlist detail modal.
+    fn handle_offline_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        let (playlist, index, selected) = match self.view.overlay {
+            Some(Overlay::OfflineDetail {
+                playlist,
+                index,
+                selected,
+            }) => (playlist, index, selected),
+            _ => return KeyAction::Continue,
+        };
+
+        // Filter typing mode swallows most keys.
+        if self.view.offline_detail_filter_typing {
+            match key.code {
+                KeyCode::Esc => {
+                    self.view.offline_detail_filter_typing = false;
+                    self.view.offline_detail_filter_input.clear();
+                    self.set_offline_detail_selected(0);
+                }
+                KeyCode::Enter => self.view.offline_detail_filter_typing = false,
+                KeyCode::Char(c) => {
+                    self.view.offline_detail_filter_input.push(c);
+                    self.set_offline_detail_selected(0);
+                }
+                KeyCode::Backspace => {
+                    self.view.offline_detail_filter_input.pop();
+                    self.set_offline_detail_selected(0);
+                }
+                _ => {}
+            }
+            return KeyAction::Continue;
+        }
+
+        let tracks: Vec<(usize, String)> = self
+            .view
+            .offline_detail_tracks(playlist, index)
+            .iter()
+            .map(|(i, t)| (*i, t.track_id.clone()))
+            .collect();
+
+        match key.code {
+            KeyCode::Esc => {
+                self.view.offline_detail_filter_input.clear();
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            KeyCode::Char('/') => {
+                self.view.offline_detail_filter_typing = true;
+                self.view.offline_detail_filter_input.clear();
+                self.set_offline_detail_selected(0);
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                self.set_offline_detail_selected(selected.saturating_sub(1));
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = tracks.len().saturating_sub(1);
+                self.set_offline_detail_selected((selected + 1).min(max));
+                KeyAction::Continue
+            }
+            KeyCode::Enter => {
+                let Some((track_index, _)) = tracks.get(selected) else {
+                    return KeyAction::Continue;
+                };
+                if playlist {
+                    let Some(p) = self.view.offline_playlists.get(index) else {
+                        return KeyAction::Continue;
+                    };
+                    KeyAction::SendCommand(Command::PlayOfflinePlaylist {
+                        playlist_id: p.playlist_id.clone(),
+                        track_index: *track_index,
+                    })
+                } else {
+                    let Some(a) = self.view.offline_albums.get(index) else {
+                        return KeyAction::Continue;
+                    };
+                    KeyAction::SendCommand(Command::PlayOfflineAlbum {
+                        album_id: a.album_id.clone(),
+                        track_index: *track_index,
+                    })
+                }
+            }
+            KeyCode::Char('x') => {
+                if let Some((track_index, _)) = tracks.get(selected) {
+                    let track = if playlist {
+                        self.view
+                            .offline_playlists
+                            .get(index)
+                            .and_then(|p| p.tracks.get(*track_index))
+                    } else {
+                        self.view
+                            .offline_albums
+                            .get(index)
+                            .and_then(|a| a.tracks.get(*track_index))
+                    };
+                    if let Some(track) = track.cloned() {
+                        self.view.popup = Some(PopupMenu::remove_offline_only(PopupTarget::Track(
+                            Box::new(track),
+                        )));
+                    }
+                }
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the album detail overlay.
+    fn handle_album_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        // x: context menu for focused track
+        if key.code == KeyCode::Char('x') {
+            if let Some(ref detail) = self.view.album_detail {
+                if let Some(track) = detail.tracks.get(self.view.album_detail_selected).cloned() {
+                    let is_fav = self.view.is_track_favorite(&track.track_id);
+                    self.view.popup = Some(PopupMenu::full(track, is_fav));
+                }
+            }
+            return KeyAction::Continue;
+        }
+        // f / L / l: toggle favorite for focused track
+        if key.code == KeyCode::Char('f')
+            || key.code == KeyCode::Char('L')
+            || (key.code == KeyCode::Char('l') && !self.view.vim_keys)
+        {
+            if let Some(ref detail) = self.view.album_detail {
+                if let Some(track) = detail.tracks.get(self.view.album_detail_selected) {
+                    let track_id = track.track_id.clone();
+                    return self.toggle_track_favorite(&track_id);
+                }
+            }
+            return KeyAction::Continue;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_left(code) => {
+                if self.view.album_detail_left_scrollable {
+                    self.view.album_detail_left_focused = true;
+                }
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_right(code) => {
+                self.view.album_detail_left_focused = false;
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                if self.view.album_detail_left_focused {
+                    self.view.album_detail_left_scroll =
+                        self.view.album_detail_left_scroll.saturating_sub(1);
+                } else {
+                    self.view.album_detail_selected =
+                        self.view.album_detail_selected.saturating_sub(1);
+                }
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                if self.view.album_detail_left_focused {
+                    self.view.album_detail_left_scroll =
+                        self.view.album_detail_left_scroll.saturating_add(1);
+                } else if let Some(ref detail) = self.view.album_detail {
+                    if !detail.tracks.is_empty() {
+                        self.view.album_detail_selected =
+                            (self.view.album_detail_selected + 1).min(detail.tracks.len() - 1);
+                    }
+                }
+                KeyAction::Continue
+            }
+            KeyCode::Enter => {
+                if self.view.album_detail_left_focused {
+                    KeyAction::Continue
+                } else {
+                    let index = self.view.album_detail_selected;
+                    KeyAction::SendCommand(Command::PlayFromAlbum { index })
+                }
+            }
+            KeyCode::Char('t') => {
+                if let Some(ref detail) = self.view.album_detail {
+                    if let Some(track) = detail.tracks.get(self.view.album_detail_selected) {
+                        if let Some(ref artist_id) = track.artist_id {
+                            let artist_id = artist_id.clone();
+                            self.view.push_overlay(Overlay::ArtistDetail);
+                            self.view.artist_detail_selected = 0;
+                            return KeyAction::SendCommand(Command::GetArtistDetail { artist_id });
+                        }
+                    }
+                }
+                KeyAction::Continue
+            }
+            KeyCode::Char('d') => {
+                if let Some(ref detail) = self.view.album_detail {
+                    let album_id = detail.album_id.clone();
+                    KeyAction::SendCommand(Command::DownloadAlbumOffline { album_id })
+                } else {
+                    KeyAction::Continue
+                }
+            }
+            // Open waiting list on top of album detail
+            KeyCode::Char('w') => {
+                self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the artist detail overlay.
+    fn handle_artist_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        // x: context menu for focused track
+        if key.code == KeyCode::Char('x') {
+            if self.view.artist_detail_sub_tab == ArtistSubTab::TopTracks {
+                if let Some(ref detail) = self.view.artist_detail {
+                    if let Some(track) = detail
+                        .top_tracks
+                        .get(self.view.artist_detail_selected)
+                        .cloned()
+                    {
+                        let is_fav = self.view.is_track_favorite(&track.track_id);
+                        self.view.popup = Some(PopupMenu::full(track, is_fav));
+                    }
+                }
+            }
+            return KeyAction::Continue;
+        }
+        // f / L / l: toggle favorite for focused track or artist
+        if key.code == KeyCode::Char('f')
+            || key.code == KeyCode::Char('L')
+            || (key.code == KeyCode::Char('l') && !self.view.vim_keys)
+        {
+            if self.view.artist_detail_sub_tab == ArtistSubTab::TopTracks {
+                if let Some(ref detail) = self.view.artist_detail {
+                    if let Some(track) = detail.top_tracks.get(self.view.artist_detail_selected) {
+                        let track_id = track.track_id.clone();
+                        return self.toggle_track_favorite(&track_id);
+                    }
+                }
+            } else if self.view.artist_detail_sub_tab == ArtistSubTab::Similar {
+                if let Some(ref detail) = self.view.artist_detail {
+                    if let Some(artist) =
+                        detail.similar_artists.get(self.view.artist_detail_selected)
+                    {
+                        let is_fav = self.view.is_artist_favorite(&artist.artist_id);
+                        let cmd = if is_fav {
+                            Command::RemoveFavoriteArtist {
+                                artist_id: artist.artist_id.clone(),
+                            }
+                        } else {
+                            Command::AddFavoriteArtist {
+                                artist_id: artist.artist_id.clone(),
+                            }
+                        };
+                        return KeyAction::SendCommand(cmd);
+                    }
+                }
+            }
+            return KeyAction::Continue;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            // Switch sub-tab with h/l; left panel is a virtual tab before TopTracks
+            code if self.view.is_nav_left(code) => {
+                if self.view.artist_detail_left_focused {
+                    // Already on left panel, nothing to do
+                } else if self.view.artist_detail_sub_tab == ArtistSubTab::TopTracks
+                    && self.view.artist_detail_left_scrollable
+                {
+                    // Step into left panel only if it has scrollable content
+                    self.view.artist_detail_left_focused = true;
+                } else {
+                    self.view.artist_detail_sub_tab = self.view.artist_detail_sub_tab.prev();
+                    self.view.artist_detail_selected = 0;
+                }
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_right(code) => {
+                if self.view.artist_detail_left_focused {
+                    // Step out of left panel into TopTracks
+                    self.view.artist_detail_left_focused = false;
+                    self.view.artist_detail_sub_tab = ArtistSubTab::TopTracks;
+                    self.view.artist_detail_selected = 0;
+                } else {
+                    self.view.artist_detail_sub_tab = self.view.artist_detail_sub_tab.next();
+                    self.view.artist_detail_selected = 0;
+                }
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                if self.view.artist_detail_left_focused {
+                    self.view.artist_detail_left_scroll =
+                        self.view.artist_detail_left_scroll.saturating_sub(1);
+                } else {
+                    self.view.artist_detail_selected =
+                        self.view.artist_detail_selected.saturating_sub(1);
+                }
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                if self.view.artist_detail_left_focused {
+                    self.view.artist_detail_left_scroll =
+                        self.view.artist_detail_left_scroll.saturating_add(1);
+                } else {
+                    let count = self.artist_detail_list_len();
+                    if count > 0 {
+                        self.view.artist_detail_selected =
+                            (self.view.artist_detail_selected + 1).min(count - 1);
+                    }
+                }
+                KeyAction::Continue
+            }
+            KeyCode::Enter => {
+                let sub_tab = self.view.artist_detail_sub_tab;
+                let index = self.view.artist_detail_selected;
+                if sub_tab == ArtistSubTab::TopTracks {
+                    KeyAction::SendCommand(Command::PlayFromArtist { index })
+                } else if sub_tab == ArtistSubTab::Similar {
+                    // Open the artist detail for the selected similar artist
+                    if let Some(ref detail) = self.view.artist_detail {
+                        if let Some(artist) = detail.similar_artists.get(index) {
+                            let artist_id = artist.artist_id.clone();
+                            self.view.set_nav_overlay(Overlay::ArtistDetail);
+                            self.view.artist_detail_selected = 0;
+                            self.view.artist_detail_sub_tab = ArtistSubTab::TopTracks;
+                            self.view.artist_detail_left_scroll = 0;
+                            self.view.artist_detail_left_focused = false;
+                            return KeyAction::SendCommand(Command::GetArtistDetail { artist_id });
+                        }
+                    }
+                    KeyAction::Continue
+                } else {
+                    // Open the album detail for the selected album entry
+                    if let Some(ref detail) = self.view.artist_detail {
+                        let albums = detail.albums_for_tab(sub_tab);
+                        if let Some(album) = albums.get(index) {
+                            let album_id = album.album_id.clone();
+                            self.view
+                                .push_overlay(Overlay::AlbumDetail { from_artist: false });
+                            self.view.album_detail_selected = 0;
+                            return KeyAction::SendCommand(Command::GetAlbumDetail { album_id });
+                        }
+                    }
+                    KeyAction::Continue
+                }
+            }
+            // Open waiting list on top of artist detail
+            KeyCode::Char('w') => {
+                self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Get the number of items in the current artist detail sub-tab list.
+    fn artist_detail_list_len(&self) -> usize {
+        if let Some(ref detail) = self.view.artist_detail {
+            match self.view.artist_detail_sub_tab {
+                ArtistSubTab::TopTracks => detail.top_tracks.len(),
+                ArtistSubTab::Similar => detail.similar_artists.len(),
+                other => detail.albums_for_tab(other).len(),
+            }
+        } else {
+            0
+        }
+    }
+
+    /// Handle key events in the playlist detail overlay.
+    fn handle_playlist_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        let selected = match self.view.overlay {
+            Some(Overlay::PlaylistDetail { selected }) => selected,
+            _ => return KeyAction::Continue,
+        };
+
+        // Filter typing mode swallows most keys (title/artist search via `/`).
+        if self.view.playlist_detail_filter_typing {
+            match key.code {
+                KeyCode::Esc => {
+                    self.view.playlist_detail_filter_typing = false;
+                    self.view.playlist_detail_filter_input.clear();
+                    self.set_playlist_detail_selected(0);
+                }
+                KeyCode::Enter => self.view.playlist_detail_filter_typing = false,
+                KeyCode::Char(c) => {
+                    self.view.playlist_detail_filter_input.push(c);
+                    self.set_playlist_detail_selected(0);
+                }
+                KeyCode::Backspace => {
+                    self.view.playlist_detail_filter_input.pop();
+                    self.set_playlist_detail_selected(0);
+                }
+                _ => {}
+            }
+            return KeyAction::Continue;
+        }
+
+        // The cursor addresses the filtered view; resolve it to the track's real
+        // index in the playlist (and a clone of that one track) up front, so the
+        // borrow is released before mutating the view below.
+        let filtered = self.view.playlist_detail_tracks_filtered();
+        let filtered_len = filtered.len();
+        let focused: Option<(usize, TrackData)> =
+            filtered.get(selected).map(|(i, t)| (*i, (*t).clone()));
+        drop(filtered);
+
+        // x: context menu for focused track
+        if key.code == KeyCode::Char('x') {
+            if let (Some((_, track)), Some(playlist_id)) = (
+                focused.as_ref(),
+                self.view
+                    .playlist_detail
+                    .as_ref()
+                    .map(|d| d.playlist_id.clone()),
+            ) {
+                let is_fav = self.view.is_track_favorite(&track.track_id);
+                self.view.popup = Some(PopupMenu::full_in_playlist(
+                    track.clone(),
+                    is_fav,
+                    playlist_id,
+                ));
+            }
+            return KeyAction::Continue;
+        }
+
+        // f / L / l: toggle favorite for focused track
+        if key.code == KeyCode::Char('f')
+            || key.code == KeyCode::Char('L')
+            || (key.code == KeyCode::Char('l') && !self.view.vim_keys)
+        {
+            if let Some((_, track)) = focused.as_ref() {
+                let track_id = track.track_id.clone();
+                return self.toggle_track_favorite(&track_id);
+            }
+            return KeyAction::Continue;
+        }
+
+        match key.code {
+            KeyCode::Esc => {
+                self.view.playlist_detail_filter_input.clear();
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            KeyCode::Char('/') => {
+                self.view.playlist_detail_filter_typing = true;
+                self.view.playlist_detail_filter_input.clear();
+                self.set_playlist_detail_selected(0);
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                let new_sel = selected.saturating_sub(1);
+                self.view.overlay = Some(Overlay::PlaylistDetail { selected: new_sel });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = filtered_len.saturating_sub(1);
+                let new_sel = (selected + 1).min(max);
+                self.view.overlay = Some(Overlay::PlaylistDetail { selected: new_sel });
+                KeyAction::Continue
+            }
+            // Cycle the sort order. The cursor and the scroll stay on the same
+            // row: only the tracks under them change.
+            KeyCode::Char('o') => {
+                self.view.playlist_detail_sort = self.view.playlist_detail_sort.next();
+                KeyAction::Continue
+            }
+            KeyCode::Enter => match focused {
+                Some((track_index, _)) => {
+                    KeyAction::SendCommand(self.view.play_from_playlist(track_index))
+                }
+                None => KeyAction::Continue,
+            },
+            // Download the whole playlist for offline mode (same as `d` on an album)
+            KeyCode::Char('d') => {
+                if let Some(ref detail) = self.view.playlist_detail {
+                    KeyAction::SendCommand(Command::DownloadPlaylistOffline {
+                        playlist_id: detail.playlist_id.clone(),
+                    })
+                } else {
+                    KeyAction::Continue
+                }
+            }
+            // Open waiting list on top of playlist detail
+            KeyCode::Char('w') => {
+                self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the podcast show overlay. Same navigation as the
+    /// playlist detail, without the playlist-only actions (`x`, `d`).
+    fn handle_show_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        let selected = match self.view.overlay {
+            Some(Overlay::ShowDetail { selected }) => selected,
+            _ => return KeyAction::Continue,
+        };
+
+        let episode_count = self
+            .view
+            .playlist_detail
+            .as_ref()
+            .map(|d| d.tracks.len())
+            .unwrap_or(0);
+
+        match key.code {
+            KeyCode::Esc => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                let new_sel = selected.saturating_sub(1);
+                self.view.overlay = Some(Overlay::ShowDetail { selected: new_sel });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = episode_count.saturating_sub(1);
+                let new_sel = (selected + 1).min(max);
+                self.view.overlay = Some(Overlay::ShowDetail { selected: new_sel });
+                KeyAction::Continue
+            }
+            KeyCode::Enter => KeyAction::SendCommand(Command::PlayFromPlaylist {
+                index: selected,
+                order: Vec::new(),
+            }),
+            // Open waiting list on top of the show
+            KeyCode::Char('w') => {
+                self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the genre/category detail overlay.
+    fn handle_genre_detail_key(&mut self, key: KeyEvent) -> KeyAction {
+        let (sub_tab, selected) = match self.view.overlay {
+            Some(Overlay::GenreDetail { sub_tab, selected }) => (sub_tab, selected),
+            _ => return KeyAction::Continue,
+        };
+
+        let count = self
+            .view
+            .genre_detail
+            .as_ref()
+            .map(|d| match sub_tab {
+                GenreDetailSubTab::Tracks => d.tracks.len(),
+                GenreDetailSubTab::Albums => d.albums.len(),
+                GenreDetailSubTab::Artists => d.artists.len(),
+                GenreDetailSubTab::Playlists => d.playlists.len(),
+                GenreDetailSubTab::Radios => d.radios.len(),
+            })
+            .unwrap_or(0);
+
+        // f / L / l: toggle favorite for focused track
+        if (key.code == KeyCode::Char('f')
+            || key.code == KeyCode::Char('L')
+            || (key.code == KeyCode::Char('l') && !self.view.vim_keys))
+            && sub_tab == GenreDetailSubTab::Tracks
+        {
+            if let Some(ref detail) = self.view.genre_detail {
+                if let Some(track) = detail.tracks.get(selected) {
+                    let track_id = track.track_id.clone();
+                    return self.toggle_track_favorite(&track_id);
+                }
+            }
+            return KeyAction::Continue;
+        }
+
+        match key.code {
+            KeyCode::Esc => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_left(code) => {
+                self.view.overlay = Some(Overlay::GenreDetail {
+                    sub_tab: sub_tab.prev(),
+                    selected: 0,
+                });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_right(code) => {
+                self.view.overlay = Some(Overlay::GenreDetail {
+                    sub_tab: sub_tab.next(),
+                    selected: 0,
+                });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                let new_sel = selected.saturating_sub(1);
+                self.view.overlay = Some(Overlay::GenreDetail {
+                    sub_tab,
+                    selected: new_sel,
+                });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = count.saturating_sub(1);
+                let new_sel = (selected + 1).min(max);
+                self.view.overlay = Some(Overlay::GenreDetail {
+                    sub_tab,
+                    selected: new_sel,
+                });
+                KeyAction::Continue
+            }
+            KeyCode::Enter => {
+                let Some(detail) = self.view.genre_detail.as_ref() else {
+                    return KeyAction::Continue;
+                };
+                match sub_tab {
+                    GenreDetailSubTab::Tracks => {
+                        if selected < detail.tracks.len() {
+                            KeyAction::SendCommand(Command::PlayFromGenreTrack { index: selected })
+                        } else {
+                            KeyAction::Continue
+                        }
+                    }
+                    GenreDetailSubTab::Albums => {
+                        if let Some(album) = detail.albums.get(selected) {
+                            let album_id = album.album_id.clone();
+                            self.view
+                                .push_overlay(Overlay::AlbumDetail { from_artist: false });
+                            self.view.album_detail_selected = 0;
+                            self.view.album_detail_left_scroll = 0;
+                            self.view.album_detail_left_focused = false;
+                            KeyAction::SendCommand(Command::GetAlbumDetail { album_id })
+                        } else {
+                            KeyAction::Continue
+                        }
+                    }
+                    GenreDetailSubTab::Artists => {
+                        if let Some(artist) = detail.artists.get(selected) {
+                            let artist_id = artist.artist_id.clone();
+                            self.view.push_overlay(Overlay::ArtistDetail);
+                            self.view.artist_detail_selected = 0;
+                            self.view.artist_detail_left_scroll = 0;
+                            self.view.artist_detail_left_focused = false;
+                            KeyAction::SendCommand(Command::GetArtistDetail { artist_id })
+                        } else {
+                            KeyAction::Continue
+                        }
+                    }
+                    GenreDetailSubTab::Playlists => {
+                        if let Some(playlist) = detail.playlists.get(selected) {
+                            let playlist_id = playlist.playlist_id.clone();
+                            self.view.reset_playlist_detail_filter();
+                            self.view
+                                .push_overlay(Overlay::PlaylistDetail { selected: 0 });
+                            KeyAction::SendCommand(Command::GetPlaylistDetail { playlist_id })
+                        } else {
+                            KeyAction::Continue
+                        }
+                    }
+                    GenreDetailSubTab::Radios => {
+                        if selected < detail.radios.len() {
+                            KeyAction::SendCommand(Command::PlayFromGenreRadio { index: selected })
+                        } else {
+                            KeyAction::Continue
+                        }
+                    }
+                }
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the waiting list overlay.
+    fn handle_waiting_list_key(&mut self, key: KeyEvent) -> KeyAction {
+        let selected = match self.view.overlay {
+            Some(Overlay::WaitingList { selected }) => selected,
+            _ => return KeyAction::Continue,
+        };
+
+        // x: context menu for focused track
+        if key.code == KeyCode::Char('x') {
+            if let Some(track) = self.view.queue.get(selected).cloned() {
+                let is_fav = self.view.is_track_favorite(&track.track_id);
+                self.view.popup = Some(PopupMenu::full(track, is_fav));
+            }
+            return KeyAction::Continue;
+        }
+
+        match key.code {
+            KeyCode::Enter => {
+                if selected < self.view.queue.len() {
+                    KeyAction::SendCommand(Command::PlayFromQueue { index: selected })
+                } else {
+                    KeyAction::Continue
+                }
+            }
+            KeyCode::Esc | KeyCode::Char('w') => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_up(code) => {
+                let new_sel = selected.saturating_sub(1);
+                self.view.overlay = Some(Overlay::WaitingList { selected: new_sel });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = self.view.queue.len().saturating_sub(1);
+                let new_sel = (selected + 1).min(max);
+                self.view.overlay = Some(Overlay::WaitingList { selected: new_sel });
+                KeyAction::Continue
+            }
+            // Remove from queue (delete/backspace)
+            KeyCode::Delete | KeyCode::Char('d') => {
+                // Can't remove the currently playing track
+                if selected != self.view.queue_index && selected < self.view.queue.len() {
+                    let action =
+                        KeyAction::SendCommand(Command::RemoveFromQueue { index: selected });
+                    // Adjust selection if needed
+                    let new_sel = if selected >= self.view.queue.len().saturating_sub(1) {
+                        selected.saturating_sub(1)
+                    } else {
+                        selected
+                    };
+                    self.view.overlay = Some(Overlay::WaitingList { selected: new_sel });
+                    return action;
+                }
+                KeyAction::Continue
+            }
+            // Toggle favorite
+            KeyCode::Char('f') | KeyCode::Char('L') | KeyCode::Char('l')
+                if key.code == KeyCode::Char('f')
+                    || key.code == KeyCode::Char('L')
+                    || !self.view.vim_keys =>
+            {
+                if let Some(track) = self.view.queue.get(selected) {
+                    let track_id = track.track_id.clone();
+                    return self.toggle_track_favorite(&track_id);
+                }
+                KeyAction::Continue
+            }
+            // Player controls (play/pause, prev/next, shuffle, repeat,
+            // volume) stay active while this overlay is open.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+}
