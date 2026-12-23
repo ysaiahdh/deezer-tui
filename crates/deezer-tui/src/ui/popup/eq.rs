@@ -4,7 +4,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use crate::client::ViewState;
 use crate::i18n::t;
 use crate::theme::Theme;
-use crate::ui::common::shortcut_hint;
+use crate::ui::common::{shortcut_hint, spaced_title};
 
 use super::*;
 
@@ -39,7 +39,7 @@ pub(super) fn draw_equalizer(frame: &mut Frame, view: &ViewState, column: usize)
         .borders(Borders::ALL)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
-        .title(format!(" {} ", s.settings_equalizer))
+        .title(spaced_title(s.settings_equalizer))
         .title_style(Theme::title());
     let inner = block.inner(popup_area).inner(Margin::new(1, 0));
     frame.render_widget(block, popup_area);

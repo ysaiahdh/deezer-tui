@@ -273,6 +273,9 @@ impl Client {
         let mut send_shutdown = false;
         let mut update_check_done = config.skip_update_check;
         let mut prev_over_image = false;
+        let mut needs_redraw = true;
+        let mut prev_status_visible = false;
+        let mut pulse_frame: Option<u128> = None;
 
         while running {
             ensure_raw_mode();
@@ -280,32 +283,52 @@ impl Client {
             // Clear expired toast
             if self.view.toast.as_ref().is_some_and(|t| t.is_expired()) {
                 self.view.toast = None;
+                needs_redraw = true;
             }
 
-            // On image-capable terminals (sixel/kitty), a modal drawn over the
-            // cover image can leave remnants when it closes — the buffer diff
-            // skips re-emitting the image. Force a full redraw on the frame right
-            // after such a layer closes.
-            // On detail pages `overlay` is the detail itself, so only count
-            // layers drawn ON TOP of it: a popup, or a modal overlay that
-            // replaces the detail (which then sits in `overlay_stack`).
-            let over_image = self.view.cover_image.is_some()
-                && (self.view.popup.is_some()
-                    || !matches!(
-                        self.view.overlay,
-                        Some(Overlay::AlbumDetail { .. }) | Some(Overlay::ArtistDetail)
-                    ));
-            if prev_over_image && !over_image {
-                terminal.clear()?;
+            // The status notification auto-hides after its TTL.
+            let status_visible = self.view.visible_status_msg().is_some();
+            if status_visible != prev_status_visible {
+                prev_status_visible = status_visible;
+                needs_redraw = true;
             }
-            prev_over_image = over_image;
 
-            terminal.draw(|frame| {
-                ui::draw(frame, &mut self.view);
-            })?;
+            // Keep the playing-row pulse animated only while it is on screen.
+            if pulse_frame.is_some_and(|prev| prev != ui::common::pulse_step()) {
+                needs_redraw = true;
+            }
+
+            if needs_redraw {
+                // On image-capable terminals (sixel/kitty), a modal drawn over the
+                // cover image can leave remnants when it closes — the buffer diff
+                // skips re-emitting the image. Force a full redraw on the frame right
+                // after such a layer closes.
+                // On detail pages `overlay` is the detail itself, so only count
+                // layers drawn ON TOP of it: a popup, or a modal overlay that
+                // replaces the detail (which then sits in `overlay_stack`).
+                let over_image = self.view.cover_image.is_some()
+                    && (self.view.popup.is_some()
+                        || !matches!(
+                            self.view.overlay,
+                            Some(Overlay::AlbumDetail { .. }) | Some(Overlay::ArtistDetail)
+                        ));
+                if prev_over_image && !over_image {
+                    terminal.clear()?;
+                }
+                prev_over_image = over_image;
+
+                let mut pulse_active = false;
+                terminal.draw(|frame| {
+                    pulse_active = ui::draw(frame, &mut self.view);
+                })?;
+                pulse_frame = pulse_active.then(ui::common::pulse_step);
+                needs_redraw = false;
+            }
 
             // Poll for input events (non-blocking with short timeout)
             if event::poll(TICK_RATE)? {
+                // Any input or terminal resize can change what is on screen.
+                needs_redraw = true;
                 let action = match event::read()? {
                     Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
                     Event::Mouse(mouse) => self.handle_mouse(mouse),
@@ -429,7 +452,9 @@ impl Client {
                 }
 
                 // Check if overlay changed (may need new cover image)
-                self.maybe_fetch_cover_image();
+                if self.maybe_fetch_cover_image() {
+                    needs_redraw = true;
+                }
             }
 
             // Send any queued navigation overlay commands to the daemon
@@ -453,22 +478,30 @@ impl Client {
             // timeout here).
             match self.server_rx.try_recv() {
                 Ok(Ok(ServerMessage::Snapshot(snap))) => {
-                    self.view.update_from_snapshot(snap);
-                    self.update_terminal_title();
-                    self.maybe_fetch_cover_image();
+                    let changed = self.view.update_from_snapshot(snap);
+                    if changed {
+                        needs_redraw = true;
+                        self.update_terminal_title();
+                    }
+                    if self.maybe_fetch_cover_image() {
+                        needs_redraw = true;
+                    }
                 }
                 Ok(Ok(ServerMessage::Error(err))) => {
                     self.view.set_status_msg(Some(format!("Error: {err}")));
+                    needs_redraw = true;
                 }
                 Ok(Err(e)) => {
                     debug!("Read error from daemon: {e}");
                     self.view
                         .set_status_msg(Some(format!("Communication error: {e}")));
+                    needs_redraw = true;
                 }
                 Err(mpsc::error::TryRecvError::Disconnected) => {
                     // Daemon disconnected
                     self.view
                         .set_status_msg(Some(t().daemon_disconnected.into()));
+                    needs_redraw = true;
                     running = false;
                 }
                 Err(mpsc::error::TryRecvError::Empty) => {
@@ -482,6 +515,7 @@ impl Client {
                 if url == self.view.cover_image_url {
                     let proto = self.picker.new_resize_protocol(img);
                     self.view.cover_image = Some(proto);
+                    needs_redraw = true;
                 }
             }
 
@@ -494,6 +528,7 @@ impl Client {
                             download_url,
                             selected: 0,
                         });
+                        needs_redraw = true;
                     }
                     update_check_done = true;
                 }

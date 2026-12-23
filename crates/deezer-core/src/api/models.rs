@@ -150,7 +150,7 @@ pub struct UserOffer {
     pub offer_name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackData {
     #[serde(rename = "SNG_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -198,7 +198,7 @@ pub struct TrackData {
     pub date_add: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackFallback {
     #[serde(rename = "SNG_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -267,7 +267,7 @@ pub struct SearchResults {
     pub total: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArtistData {
     #[serde(rename = "ART_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -280,7 +280,7 @@ pub struct ArtistData {
     pub nb_fan: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlbumData {
     #[serde(rename = "ALB_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -302,7 +302,7 @@ pub struct AlbumData {
     pub nb_fan: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaylistData {
     #[serde(rename = "PLAYLIST_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -323,7 +323,7 @@ pub struct PlaylistData {
     pub collaborative: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PodcastData {
     #[serde(rename = "SHOW_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -336,7 +336,7 @@ pub struct PodcastData {
     pub description: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EpisodeData {
     #[serde(rename = "EPISODE_ID")]
     #[serde(deserialize_with = "deserialize_id_to_string")]
@@ -390,7 +390,7 @@ impl EpisodeData {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileData {
     #[serde(rename = "USER_ID")]
     #[serde(deserialize_with = "deserialize_string_or_number")]
@@ -401,7 +401,7 @@ pub struct ProfileData {
 }
 
 /// A radio station from the Deezer public API.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RadioData {
     pub id: u64,
     pub title: String,
@@ -412,7 +412,7 @@ pub struct RadioData {
 /// A "mood" channel from the Deezer catalog (e.g. Chill, Workout, Party).
 /// `target` is either a slug like "/channels/soft" (resolved via page.get) or
 /// empty when the mood maps directly to a `radio_id` (hardcoded fallback).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MoodItem {
     pub id: String,
     pub title: String,
@@ -423,7 +423,7 @@ pub struct MoodItem {
 }
 
 /// A music genre/category from the Deezer public API (`/genre`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GenreData {
     pub id: u64,
     pub name: String,
@@ -432,7 +432,7 @@ pub struct GenreData {
 }
 
 /// Full content of a music genre/category — top tracks, albums, artists, playlists, radios.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GenreDetail {
     pub genre_id: u64,
     pub name: String,
@@ -449,7 +449,7 @@ pub struct GenreDetail {
 }
 
 /// Full album detail returned from the public API.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlbumDetail {
     pub album_id: String,
     pub title: String,
@@ -462,7 +462,7 @@ pub struct AlbumDetail {
 }
 
 /// An album entry within an artist detail page.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArtistAlbumEntry {
     pub album_id: String,
     pub title: String,
@@ -474,7 +474,7 @@ pub struct ArtistAlbumEntry {
 }
 
 /// A similar artist entry within an artist detail page.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SimilarArtistEntry {
     pub artist_id: String,
     pub name: String,
@@ -515,7 +515,7 @@ impl ArtistSubTab {
 }
 
 /// Full artist detail returned from the public API.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArtistDetail {
     pub artist_id: String,
     pub name: String,
@@ -552,7 +552,7 @@ impl ArtistAlbumEntry {
 }
 
 /// Full playlist detail returned from the public API.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlaylistDetail {
     pub playlist_id: String,
     pub title: String,
@@ -563,7 +563,7 @@ pub struct PlaylistDetail {
 
 /// A unified display item for rendering in tables.
 /// Adapts different Deezer data types into a common 4-column format.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayItem {
     pub col1: String,
     pub col2: String,

@@ -24,14 +24,17 @@ use crate::theme::Theme;
 /// Height in rows of the always-visible bottom player bar.
 pub const PLAYER_BAR_HEIGHT: u16 = 4;
 
-/// Root draw function — dispatches to the correct screen.
-pub fn draw(frame: &mut Frame, view: &mut ViewState) {
+/// Root draw function — dispatches to the correct screen. Returns true when
+/// a continuous animation (the playing-row pulse) was actually rendered.
+pub fn draw(frame: &mut Frame, view: &mut ViewState) -> bool {
     // Clickable regions are rebuilt by this pass.
     view.clear_click_areas();
+    common::reset_pulse_drawn();
     match view.screen {
         Screen::Login => login::draw(frame, view),
         Screen::Main => draw_main(frame, view),
     }
+    common::pulse_drawn()
 }
 
 /// Draw the main screen with tabs + content + player bar.
@@ -136,7 +139,12 @@ fn draw_notification(frame: &mut Frame, view: &ViewState, player_area: Rect) {
     let Some(msg) = view.visible_status_msg() else {
         return;
     };
-    let line = Line::from(Span::styled(format!(" {msg} "), Theme::notification()));
+    let style = Theme::notification();
+    let line = Line::from(vec![
+        Span::styled(" ", style),
+        Span::styled(msg, style),
+        Span::styled(" ", style),
+    ]);
     let width = (line.width() as u16).min(player_area.width);
     if width == 0 || player_area.height == 0 {
         return;
@@ -213,11 +221,11 @@ fn draw_tabs(frame: &mut Frame, view: &ViewState, area: Rect, show_back: bool) {
         return;
     }
 
-    let (titles, selected) = if view.is_offline {
-        (vec![s.tab_offline_downloads], 0)
+    let (titles, selected): (&[&str], usize) = if view.is_offline {
+        (&[s.tab_offline_downloads], 0)
     } else {
         (
-            vec![s.tab_search, s.tab_favorites, s.tab_explore, s.tab_offline],
+            &[s.tab_search, s.tab_favorites, s.tab_explore, s.tab_offline],
             match view.active_tab {
                 ActiveTab::Search => 0,
                 ActiveTab::Favorites => 1,
@@ -234,7 +242,7 @@ fn draw_tabs(frame: &mut Frame, view: &ViewState, area: Rect, show_back: bool) {
             ActiveTab::Explore,
             ActiveTab::Downloads,
         ];
-        for (rect, tab) in common::tab_rects(area, &titles).into_iter().zip(TABS) {
+        for (rect, tab) in common::tab_rects(area, titles).into_iter().zip(TABS) {
             view.record_click(rect, ClickTarget::Tab(tab));
         }
     }
@@ -272,8 +280,7 @@ fn draw_tabs(frame: &mut Frame, view: &ViewState, area: Rect, show_back: bool) {
             );
         }
     } else {
-        let hint_text = format!("Tab {} ", s.help_switch_tabs);
-        let hint_len = hint_text.len() as u16;
+        let hint_len = "Tab".len() as u16 + 1 + s.help_switch_tabs.chars().count() as u16 + 1;
         if area.width > hint_len {
             let hint_area = Rect {
                 x: area.x + area.width - hint_len,
@@ -283,7 +290,9 @@ fn draw_tabs(frame: &mut Frame, view: &ViewState, area: Rect, show_back: bool) {
             };
             let hint_line = Line::from(vec![
                 Span::styled("Tab", Theme::shortcut_key()),
-                Span::styled(format!(" {} ", s.help_switch_tabs), Theme::dim()),
+                Span::styled(" ", Theme::dim()),
+                Span::styled(s.help_switch_tabs, Theme::dim()),
+                Span::styled(" ", Theme::dim()),
             ]);
             frame.render_widget(Paragraph::new(hint_line), hint_area);
         }

@@ -4,6 +4,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use crate::client::{ClickTarget, PopupMenu, RowsKind, ViewState};
 use crate::i18n::t;
 use crate::theme::Theme;
+use crate::ui::common::spaced_title;
 
 use super::*;
 
@@ -86,13 +87,15 @@ pub(super) fn draw_confirm_remove_favorite(
     } else {
         Theme::dim()
     };
-    let yes_label = format!("  [ {} ]  ", s.yes);
-    let no_label = format!("  [ {} ]  ", s.no);
-    let yes_width = Span::raw(yes_label.as_str()).width() as u16;
-    let no_width = Span::raw(no_label.as_str()).width() as u16;
+    let yes_width = Span::raw(s.yes).width() as u16 + 8;
+    let no_width = Span::raw(s.no).width() as u16 + 8;
     let buttons = Line::from(vec![
-        Span::styled(yes_label, yes_style),
-        Span::styled(no_label, no_style),
+        Span::styled("  [ ", yes_style),
+        Span::styled(s.yes, yes_style),
+        Span::styled(" ]  ", yes_style),
+        Span::styled("  [ ", no_style),
+        Span::styled(s.no, no_style),
+        Span::styled(" ]  ", no_style),
     ]);
     let para = Paragraph::new(buttons).alignment(Alignment::Center);
     frame.render_widget(para, chunks[1]);
@@ -125,7 +128,7 @@ pub(super) fn draw_track_info(frame: &mut Frame, view: &ViewState, popup: &Popup
         .borders(Borders::ALL)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
-        .title(format!(" {} ", t().track_info))
+        .title(spaced_title(t().track_info))
         .title_style(Theme::title());
 
     let inner = block.inner(popup_area);

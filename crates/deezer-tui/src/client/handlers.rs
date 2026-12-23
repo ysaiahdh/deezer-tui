@@ -47,22 +47,21 @@ impl Client {
 
     /// Trigger async image fetch if the cover URL changed.
     /// Uses in-memory cache to avoid re-downloading images already seen on this page.
-    pub(super) fn maybe_fetch_cover_image(&mut self) {
+    /// Returns true when the displayed cover state changed.
+    pub(super) fn maybe_fetch_cover_image(&mut self) -> bool {
         let url = match self.current_cover_url() {
             Some(u) => u.to_string(),
             None => {
                 // No overlay or no URL — clear image and cache
-                if self.view.cover_image.is_some() {
-                    self.view.cover_image = None;
-                    self.view.cover_image_url.clear();
-                }
+                let changed = self.view.cover_image.take().is_some();
+                self.view.cover_image_url.clear();
                 self.image_cache.clear();
-                return;
+                return changed;
             }
         };
 
         if url == self.view.cover_image_url {
-            return; // Already loaded or loading
+            return false; // Already loaded or loading
         }
 
         // Mark as loading this URL (prevents re-triggering)
@@ -73,7 +72,7 @@ impl Client {
         if let Some(img) = self.image_cache.get(&url) {
             let proto = self.picker.new_resize_protocol(img.clone());
             self.view.cover_image = Some(proto);
-            return;
+            return true;
         }
 
         let tx = self.image_tx.clone();
@@ -91,6 +90,7 @@ impl Client {
                 }
             }
         });
+        true
     }
 
     /// Build the window/tab title for a track: `deezer-tui: ▶ ♥ Title — Artist`.
@@ -133,8 +133,73 @@ impl Client {
 }
 
 impl ViewState {
-    pub(super) fn update_from_snapshot(&mut self, snap: DaemonSnapshot) {
+    /// Apply the daemon snapshot to the visible state and report whether any
+    /// applied field changed, so the client can skip redrawing idle frames.
+    pub(super) fn update_from_snapshot(&mut self, snap: DaemonSnapshot) -> bool {
         let prev_screen = self.screen;
+
+        let mut changed = false;
+        macro_rules! mark_changed {
+            ($($field:ident),+ $(,)?) => {
+                $(changed |= self.$field != snap.$field;)+
+            };
+        }
+        mark_changed!(
+            screen,
+            active_tab,
+            status,
+            current_track,
+            quality,
+            position_secs,
+            duration_secs,
+            volume,
+            equalizer,
+            shuffle,
+            repeat,
+            queue,
+            queue_index,
+            search_results,
+            search_selected,
+            search_loading,
+            search_category,
+            search_display,
+            favorites,
+            favorites_selected,
+            favorites_loading,
+            favorites_category,
+            favorites_display,
+            favorite_track_ids,
+            favorite_artist_ids,
+            favorite_album_ids,
+            offline_category,
+            offline_tracks,
+            offline_albums,
+            offline_playlists,
+            offline_selected,
+            offline_loading,
+            offline_track_ids,
+            explore_category,
+            album_detail,
+            album_detail_loading,
+            artist_detail,
+            artist_detail_loading,
+            playlist_detail,
+            playlist_detail_loading,
+            genre_detail,
+            genre_detail_loading,
+            login_error,
+            login_loading,
+            user_name,
+            is_offline,
+        );
+        let radios_changed =
+            self.radios != snap.radios || self.radios_loading != snap.radios_loading;
+        let moods_changed = self.moods != snap.moods || self.moods_loading != snap.moods_loading;
+        let genres_changed =
+            self.genres != snap.genres || self.genres_loading != snap.genres_loading;
+        let nav_sync = !self.nav_synced_from_daemon && self.is_nav_or_none_overlay();
+        let status_msg_changed = snap.status_msg != self.status_msg;
+        changed |= radios_changed || moods_changed || genres_changed || nav_sync;
 
         self.screen = snap.screen;
         self.active_tab = snap.active_tab;
@@ -178,18 +243,18 @@ impl ViewState {
         self.offline_track_ids = snap.offline_track_ids;
         self.explore_category = snap.explore_category;
         // Update radios and re-apply filter
-        if self.radios.len() != snap.radios.len() || self.radios_loading != snap.radios_loading {
+        if radios_changed {
             self.radios = snap.radios;
             self.radios_loading = snap.radios_loading;
             self.apply_radio_filter();
         }
         // Update moods
-        if self.moods.len() != snap.moods.len() || self.moods_loading != snap.moods_loading {
+        if moods_changed {
             self.moods = snap.moods;
             self.moods_loading = snap.moods_loading;
         }
         // Update genres and re-apply filter
-        if self.genres.len() != snap.genres.len() || self.genres_loading != snap.genres_loading {
+        if genres_changed {
             self.genres = snap.genres;
             self.genres_loading = snap.genres_loading;
             self.apply_genres_filter();
@@ -212,7 +277,7 @@ impl ViewState {
         // Skip entirely once we've synced once — the client is authoritative for nav
         // afterwards. Reapplying every tick races with pending client-side pushes
         // (which are async to the daemon) and causes flicker + loss of stack state.
-        if !self.nav_synced_from_daemon && self.is_nav_or_none_overlay() {
+        if nav_sync {
             let new_overlay = snap.nav_overlay.map(|n| n.to_overlay());
             // Preserve client-side `selected` for PlaylistDetail: the daemon only
             // tracks that the overlay *exists*, not the cursor position within it.
@@ -263,7 +328,7 @@ impl ViewState {
                 .collect();
             self.nav_synced_from_daemon = true;
         }
-        if snap.status_msg != self.status_msg {
+        if status_msg_changed {
             self.set_status_msg(snap.status_msg);
         }
         self.login_error = snap.login_error;
@@ -273,6 +338,7 @@ impl ViewState {
 
         // Update playlists and sync into popup if playlist picker is loading
         if !snap.playlists.is_empty() {
+            changed |= self.playlists != snap.playlists;
             self.playlists = snap.playlists;
             if let Some(ref mut popup) = self.popup {
                 if let Some(SubMenu::PlaylistPicker {
@@ -282,6 +348,7 @@ impl ViewState {
                 }) = popup.sub_menu
                 {
                     if *loading {
+                        changed = true;
                         *playlists = self.playlists.clone();
                         *loading = false;
                     }
@@ -310,5 +377,7 @@ impl ViewState {
             self.favorites_filter_input.clear();
             self.favorites_filter_typing = false;
         }
+
+        changed
     }
 }

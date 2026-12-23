@@ -7,7 +7,7 @@ use crate::api::models::{AlbumDetail, AudioQuality, DeezerError, PlaylistDetail,
 use crate::Config;
 
 /// Metadata for a single offline track.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OfflineTrack {
     pub track: TrackData,
     pub quality: AudioQuality,

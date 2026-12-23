@@ -4,7 +4,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
 use crate::client::{ClickTarget, RowsKind, ViewState};
 use crate::i18n::t;
 use crate::theme::{Theme, ThemeId};
-use crate::ui::common::shortcut_hint;
+use crate::ui::common::{shortcut_hint, spaced_title};
 
 use super::*;
 
@@ -221,7 +221,7 @@ pub(super) fn draw_language_picker(frame: &mut Frame, view: &ViewState, selected
         .borders(Borders::ALL)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
-        .title(format!(" {} ", t().settings_language))
+        .title(spaced_title(t().settings_language))
         .title_style(Theme::title());
 
     let inner = block.inner(popup_area);
@@ -270,7 +270,7 @@ pub(super) fn draw_quality_picker(frame: &mut Frame, view: &ViewState, selected:
         .borders(Borders::ALL)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
-        .title(format!(" {} ", t().settings_quality))
+        .title(spaced_title(t().settings_quality))
         .title_style(Theme::title());
 
     let inner = block.inner(popup_area);

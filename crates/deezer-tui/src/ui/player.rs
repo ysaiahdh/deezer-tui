@@ -65,10 +65,11 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
                 Span::styled(&track.artist, Style::default().fg(Theme::primary())),
                 Span::styled(format!("  ({})", &track.album), Theme::dim()),
             ]),
-            Line::from(Span::styled(
-                format!("[{}] ", view.quality.as_api_format()),
-                Theme::dim(),
-            )),
+            Line::from(vec![
+                Span::styled("[", Theme::dim()),
+                Span::styled(view.quality.as_api_format(), Theme::dim()),
+                Span::styled("] ", Theme::dim()),
+            ]),
             Some(heart_x),
         )
     } else {
@@ -168,31 +169,45 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
     // Shortcut keys render as a white "chip" (no brackets, no padding); labels
     // have no bg.
     let key = Theme::shortcut_key();
+    let dim = Theme::dim();
     let controls_left = Line::from(vec![
-        Span::styled("  ", Theme::dim()),
+        Span::styled("  ", dim),
         Span::styled("?", key),
-        Span::styled(format!(" {}  ", s.help), Theme::dim()),
+        Span::styled(" ", dim),
+        Span::styled(s.help, dim),
+        Span::styled("  ", dim),
         Span::styled("Space", key),
-        Span::styled(format!(" {}  ", s.play_pause), Theme::dim()),
+        Span::styled(" ", dim),
+        Span::styled(s.play_pause, dim),
+        Span::styled("  ", dim),
         Span::styled("n", key),
-        Span::styled(format!(" {}  ", s.next), Theme::dim()),
+        Span::styled(" ", dim),
+        Span::styled(s.next, dim),
+        Span::styled("  ", dim),
         Span::styled("b", key),
-        Span::styled(format!(" {}  ", s.prev), Theme::dim()),
+        Span::styled(" ", dim),
+        Span::styled(s.prev, dim),
+        Span::styled("  ", dim),
         Span::styled("s", key),
-        Span::styled(format!(" {}  ", s.shuffle), shuffle_style),
+        Span::styled(" ", shuffle_style),
+        Span::styled(s.shuffle, shuffle_style),
+        Span::styled("  ", shuffle_style),
         Span::styled("r", key),
-        Span::styled(format!(" {}  ", repeat_label), repeat_style),
+        Span::styled(" ", repeat_style),
+        Span::styled(repeat_label, repeat_style),
+        Span::styled("  ", repeat_style),
     ]);
 
     // Flow is special: the whole "f Flow" chip is white on a secondary bg,
     // with only the "f" key underlined.
     let flow_style = Theme::shortcut_flow_chip();
-    let flow_label = format!(" f {} ", s.flow);
-    let flow_width = flow_label.chars().count() as u16;
+    let flow_width = s.flow.chars().count() as u16 + 4; // " f " + flow + " "
     let controls_right = Line::from(vec![
         Span::styled(" ", flow_style),
         Span::styled("f", flow_style.add_modifier(Modifier::UNDERLINED)),
-        Span::styled(format!(" {} ", s.flow), flow_style),
+        Span::styled(" ", flow_style),
+        Span::styled(s.flow, flow_style),
+        Span::styled(" ", flow_style),
     ]);
 
     let ctrl_chunks = Layout::default()

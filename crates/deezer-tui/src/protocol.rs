@@ -280,7 +280,7 @@ impl ExploreCategory {
 }
 
 /// A music genre/category for display.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GenreItem {
     pub id: u64,
     pub name: String,
@@ -365,14 +365,14 @@ impl OfflineCategory {
 }
 
 /// A radio station item for display.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct RadioItem {
     pub id: u64,
     pub title: String,
 }
 
 /// A mood channel item for display in the Explore > Moods tab.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct MoodEntry {
     pub id: String,
     pub title: String,
@@ -385,7 +385,7 @@ pub struct MoodEntry {
 /// Complete state snapshot sent from daemon to client.
 /// All fields use `#[serde(default)]` for forward/backward compatibility
 /// when daemon and client are running different binary versions.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DaemonSnapshot {
     #[serde(default)]
     pub screen: Screen,

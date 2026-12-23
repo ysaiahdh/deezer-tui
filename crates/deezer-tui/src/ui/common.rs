@@ -2,6 +2,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
+use std::cell::Cell;
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -41,10 +42,7 @@ pub fn draw_chip_menu(
     let mut spans = Vec::with_capacity(labels.len() * 2);
     for (i, label) in labels.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled(
-                " ".repeat(CATEGORY_GAP as usize),
-                Theme::dim(),
-            ));
+            spans.push(Span::styled("  ", Theme::dim()));
         }
         spans.push(Span::styled(
             *label,
@@ -121,12 +119,32 @@ pub const STATUS_WIDTH: u16 = 3;
 /// of when it was first drawn.
 static PULSE_ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
+thread_local! {
+    /// Whether the current draw actually rendered the playing-row pulse, so
+    /// the client only wakes up for animation frames when it is on screen.
+    static PULSE_DRAWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Current animation frame index of the playing-row pulse (10 Hz).
+pub fn pulse_step() -> u128 {
+    PULSE_ORIGIN.elapsed().as_millis() / PULSE_INTERVAL_MS
+}
+
+/// Reset the per-frame "pulse drawn" marker before a draw pass.
+pub fn reset_pulse_drawn() {
+    PULSE_DRAWN.with(|drawn| drawn.set(false));
+}
+
+/// Whether the last draw pass rendered the playing-row pulse.
+pub fn pulse_drawn() -> bool {
+    PULSE_DRAWN.with(Cell::get)
+}
+
 /// Marker for the current track: pulsing while it plays, a static pause glyph
 /// otherwise — a stopped animation would read as a frozen UI.
 fn current_track_marker(status: PlaybackStatus) -> &'static str {
     if status == PlaybackStatus::Playing {
-        let step = PULSE_ORIGIN.elapsed().as_millis() / PULSE_INTERVAL_MS;
-        PULSE[(step % PULSE.len() as u128) as usize]
+        PULSE[(pulse_step() % PULSE.len() as u128) as usize]
     } else {
         PAUSED_MARKER
     }
@@ -144,6 +162,9 @@ pub fn track_status(
 ) -> Line<'static> {
     let cursor = if is_selected { ">" } else { " " };
     let bullet = if is_playing {
+        if status == PlaybackStatus::Playing {
+            PULSE_DRAWN.with(|drawn| drawn.set(true));
+        }
         current_track_marker(status)
     } else {
         " "
@@ -174,6 +195,11 @@ pub fn track_status(
             },
         ),
     ])
+}
+
+/// A static modal/block title padded with one space on each side.
+pub fn spaced_title(label: &'static str) -> Line<'static> {
+    Line::from(vec![Span::raw(" "), Span::raw(label), Span::raw(" ")])
 }
 
 /// Render a `[key] label` (or bare `key label`) hint string with the key on a
