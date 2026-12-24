@@ -215,6 +215,54 @@ impl Daemon {
                 let _ = Config::update(|c| c.equalizer = settings.clone());
                 self.config.equalizer = settings;
             }
+            Command::SetAudioSettings { mut settings } => {
+                settings.sanitize();
+                self.fx.set_speed(settings.playback_speed);
+                self.fx.set_balance(settings.balance);
+                self.fx.set_mono(settings.mono);
+                self.fx.set_normalize(settings.normalize_audio);
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.set_crossfade_secs(settings.crossfade_secs);
+                }
+                self.config.playback_speed = settings.playback_speed;
+                self.config.balance = settings.balance;
+                self.config.mono = settings.mono;
+                self.config.normalize_audio = settings.normalize_audio;
+                self.config.crossfade_secs = settings.crossfade_secs;
+                let saved = settings.clone();
+                let _ = Config::update(move |c| {
+                    c.playback_speed = saved.playback_speed;
+                    c.balance = saved.balance;
+                    c.mono = saved.mono;
+                    c.normalize_audio = saved.normalize_audio;
+                    c.crossfade_secs = saved.crossfade_secs;
+                });
+            }
+            Command::ListOutputDevices => {
+                self.output_devices = deezer_core::player::engine::output_devices();
+            }
+            Command::SetOutputDevice { device } => {
+                let mut switched = true;
+                if let Some(engine) = self.engine.as_mut() {
+                    match engine.switch_output_device(device.as_deref()) {
+                        Ok(()) => {
+                            info!(?device, "output device switched");
+                        }
+                        Err(e) => {
+                            warn!(?device, err = %e, "failed to switch output device");
+                            self.status_msg =
+                                Some(t().fmt_error(t().status_audio_error, &e.to_string()));
+                            switched = false;
+                        }
+                    }
+                }
+                if switched {
+                    self.config.output_device = device.clone();
+                    let saved = device.clone();
+                    let _ = Config::update(move |c| c.output_device = saved);
+                    self.output_devices = deezer_core::player::engine::output_devices();
+                }
+            }
             Command::SetQuality { quality } => {
                 self.config.quality = quality;
                 let _ = Config::update(|c| c.quality = quality);
@@ -719,6 +767,15 @@ impl Daemon {
             shuffle: state.shuffle,
             repeat: state.repeat,
             equalizer: self.config.equalizer.clone(),
+            audio: AudioSettings {
+                playback_speed: self.config.playback_speed,
+                balance: self.config.balance,
+                mono: self.config.mono,
+                normalize_audio: self.config.normalize_audio,
+                crossfade_secs: self.config.crossfade_secs,
+            },
+            output_device: self.config.output_device.clone(),
+            output_devices: self.output_devices.clone(),
             queue: state.queue.clone(),
             queue_index: state.queue_index,
             search_results: self.search_results.clone(),

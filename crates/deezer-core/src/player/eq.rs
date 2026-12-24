@@ -47,6 +47,8 @@ pub enum EqPreset {
     Pop,
     Electronic,
     Classical,
+    /// Headphone listening curve.
+    Headphone,
     /// User-tuned gains.
     Custom,
 }
@@ -63,6 +65,7 @@ impl EqPreset {
         EqPreset::Pop,
         EqPreset::Electronic,
         EqPreset::Classical,
+        EqPreset::Headphone,
     ];
 
     pub fn label(self) -> &'static str {
@@ -76,6 +79,7 @@ impl EqPreset {
             EqPreset::Pop => "Pop",
             EqPreset::Electronic => "Electronic",
             EqPreset::Classical => "Classical",
+            EqPreset::Headphone => "Headphone",
             EqPreset::Custom => "Custom",
         }
     }
@@ -92,9 +96,19 @@ impl EqPreset {
             EqPreset::Pop => [-1.0, 1.0, 3.0, 4.0, 3.0, 0.0, -1.0, -1.0, 0.0, 1.0],
             EqPreset::Electronic => [5.0, 4.0, 1.0, 0.0, -2.0, 1.0, 0.0, 1.0, 4.0, 5.0],
             EqPreset::Classical => [4.0, 3.0, 2.0, 1.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0],
+            EqPreset::Headphone => [3.0, 2.0, 0.5, -0.5, -1.0, -0.5, 0.0, 1.0, 2.0, 2.5],
             EqPreset::Custom => return None,
         })
     }
+}
+
+/// A named user equalizer curve (imported/exported as JSON).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CustomEqCurve {
+    pub name: String,
+    pub gains: [f32; EQ_BAND_COUNT],
+    #[serde(default)]
+    pub preamp: f32,
 }
 
 /// Persisted equalizer configuration.
@@ -109,6 +123,12 @@ pub struct EqSettings {
     /// Global gain in dB applied on top of the bands (independent of presets).
     #[serde(default)]
     pub preamp: f32,
+    /// Name of the applied custom curve, if any (for display).
+    #[serde(default)]
+    pub custom_name: Option<String>,
+    /// User-saved equalizer curves persisted in the config.
+    #[serde(default)]
+    pub custom_presets: Vec<CustomEqCurve>,
 }
 
 impl Default for EqSettings {
@@ -118,6 +138,8 @@ impl Default for EqSettings {
             preset: EqPreset::Flat,
             gains: [0.0; EQ_BAND_COUNT],
             preamp: 0.0,
+            custom_name: None,
+            custom_presets: Vec::new(),
         }
     }
 }
@@ -129,6 +151,44 @@ impl EqSettings {
             self.gains = gains;
         }
         self.preset = preset;
+        self.custom_name = None;
+    }
+
+    /// Apply a user curve: gains, preamp and display name.
+    pub fn apply_custom(&mut self, curve: &CustomEqCurve) {
+        self.gains = curve
+            .gains
+            .map(|g| g.clamp(-EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB));
+        self.preamp = curve.preamp.clamp(-EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB);
+        self.preset = EqPreset::Custom;
+        self.custom_name = Some(curve.name.clone());
+    }
+
+    /// Store (or replace by name) the current curve as a custom preset.
+    pub fn save_current_as_custom(&mut self, name: String) -> CustomEqCurve {
+        let curve = CustomEqCurve {
+            name: name.clone(),
+            gains: self.gains,
+            preamp: self.preamp,
+        };
+        if let Some(existing) = self.custom_presets.iter_mut().find(|c| c.name == name) {
+            *existing = curve.clone();
+        } else {
+            self.custom_presets.push(curve.clone());
+        }
+        self.preset = EqPreset::Custom;
+        self.custom_name = Some(name);
+        curve
+    }
+
+    /// Label shown in the EQ popup.
+    pub fn active_label(&self) -> String {
+        if self.preset == EqPreset::Custom {
+            if let Some(name) = &self.custom_name {
+                return name.clone();
+            }
+        }
+        self.preset.label().to_string()
     }
 
     /// Change one band's gain (clamped); the preset becomes `Custom`.
@@ -136,12 +196,17 @@ impl EqSettings {
         if let Some(g) = self.gains.get_mut(band) {
             *g = gain_db.clamp(-EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB);
             self.preset = EqPreset::Custom;
+            self.custom_name = None;
         }
     }
 
     /// Change the global gain (clamped). Presets are left untouched.
     pub fn set_preamp(&mut self, gain_db: f32) {
         self.preamp = gain_db.clamp(-EQ_MAX_GAIN_DB, EQ_MAX_GAIN_DB);
+        if self.preset != EqPreset::Custom {
+            self.preset = EqPreset::Custom;
+            self.custom_name = None;
+        }
     }
 }
 

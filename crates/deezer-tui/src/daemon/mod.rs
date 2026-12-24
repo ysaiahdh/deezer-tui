@@ -25,6 +25,7 @@ use deezer_core::api::DeezerClient;
 use deezer_core::offline::OfflineIndex;
 use deezer_core::player::engine::{AudioInput, PlayerEngine};
 use deezer_core::player::eq::EqHandle;
+use deezer_core::player::fx::{AudioFxSettings, FxHandle};
 use deezer_core::player::state::{PlaybackStatus, PlayerState, RepeatMode};
 use deezer_core::player::stream::StreamReader;
 use deezer_core::Config;
@@ -32,9 +33,9 @@ use deezer_core::Config;
 use crate::favorites_cache::FavoritesCache;
 use crate::i18n::t;
 use crate::protocol::{
-    pid_path, read_line, socket_path, ActiveTab, Command, DaemonSnapshot, ExploreCategory,
-    FavoritesCategory, GenreItem, IpcListener, MoodEntry, OfflineCategory, RadioItem, Screen,
-    SearchCategory, ServerMessage, ServerWriteHalf,
+    pid_path, read_line, socket_path, ActiveTab, AudioSettings, Command, DaemonSnapshot,
+    ExploreCategory, FavoritesCategory, GenreItem, IpcListener, MoodEntry, OfflineCategory,
+    RadioItem, Screen, SearchCategory, ServerMessage, ServerWriteHalf,
 };
 
 use deezer_core::api::models::GenreDetail;
@@ -293,6 +294,11 @@ pub struct Daemon {
     player_state: Arc<Mutex<PlayerState>>,
     /// Live equalizer parameters, shared with every `PlayerEngine`.
     eq: EqHandle,
+    /// Live playback effects (speed/balance/mono/normalization), shared with
+    /// every `PlayerEngine`.
+    fx: FxHandle,
+    /// Cached list of available output device names for snapshots.
+    output_devices: Vec<String>,
     client: Arc<tokio::sync::Mutex<DeezerClient>>,
     engine: Option<PlayerEngine>,
     master_key: Option<[u8; 16]>,
@@ -352,6 +358,14 @@ impl Daemon {
         let initial_volume = config.volume;
         let initial_quality = config.quality;
         let eq = EqHandle::new(&config.equalizer);
+        let fx_settings = AudioFxSettings {
+            speed: config.playback_speed,
+            balance: config.balance,
+            mono: config.mono,
+            normalize: config.normalize_audio,
+        };
+        let fx = FxHandle::new(&fx_settings);
+        let output_devices = deezer_core::player::engine::output_devices();
 
         // Check network connectivity against Deezer itself (a public DNS
         // server may be blocked on networks where Deezer is reachable).
@@ -460,6 +474,8 @@ impl Daemon {
             nav_overlay_stack: Vec::new(),
 
             eq,
+            fx,
+            output_devices,
             player_state: Arc::new(Mutex::new(PlayerState {
                 volume: initial_volume,
                 quality: initial_quality,
@@ -510,7 +526,14 @@ impl Daemon {
 
         if self.is_offline {
             // In offline mode, create the audio engine immediately (no master key needed for local playback)
-            match PlayerEngine::new([0u8; 16], Arc::clone(&self.player_state), self.eq.clone()) {
+            match PlayerEngine::new(
+                [0u8; 16],
+                Arc::clone(&self.player_state),
+                self.eq.clone(),
+                self.fx.clone(),
+                self.config.output_device.clone(),
+                self.config.crossfade_secs,
+            ) {
                 Ok(engine) => {
                     engine.set_volume(self.config.volume);
                     self.engine = Some(engine);

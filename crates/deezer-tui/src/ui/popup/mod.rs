@@ -1,3 +1,4 @@
+mod command_palette;
 mod details;
 mod dialogs;
 mod eq;
@@ -6,6 +7,8 @@ mod menu;
 mod playlists;
 mod settings;
 
+use crate::client::CommandPalette;
+use command_palette::draw_command_palette;
 use details::{draw_offline_detail, draw_playlist_detail, draw_waiting_list};
 use dialogs::{
     draw_confirm_remove_favorite, draw_text_input_modal, draw_track_info, draw_update_available,
@@ -114,7 +117,9 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
         }
         Some(Overlay::AlbumDetail { .. })
         | Some(Overlay::ArtistDetail)
-        | Some(Overlay::GenreDetail { .. }) => {
+        | Some(Overlay::GenreDetail { .. })
+        | Some(Overlay::Audio { .. })
+        | Some(Overlay::EqSaveName { .. }) => {
             // Detail views are rendered in the main content area
             // Don't return — let the popup (context menu) render on top if open
         }
@@ -221,6 +226,23 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
                 _ => ("", ""),
             };
             draw_confirm_remove_favorite(frame, view, title, artist, *confirm_yes);
+        }
+        Some(SubMenu::CommandPalette {
+            items,
+            filter_input,
+            filter_typing,
+            selected,
+        }) => {
+            draw_command_palette(
+                frame,
+                view,
+                &CommandPalette {
+                    items: items.clone(),
+                    filter_input: filter_input.clone(),
+                    filter_typing: *filter_typing,
+                    selected: *selected,
+                },
+            );
         }
         None => {
             draw_main_menu(frame, view, popup);

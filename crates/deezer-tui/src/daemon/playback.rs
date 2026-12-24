@@ -279,8 +279,15 @@ impl Daemon {
             if let Some(progress) = engine.stream_progress() {
                 let duration = state.duration_secs as f64;
                 let buffered_secs = progress * duration;
+                let crossfade = self.config.crossfade_secs.clamp(0.0, 12.0) as f64;
+                // Start ahead of the crossfade (plus a small lead) so the next
+                // source is decoded and queued before the fade begins.
+                let crossfade_lead = crossfade + 5.0;
                 let trigger = buffered_secs >= duration * 0.75
-                    || (duration > 20.0 && state.position_secs as f64 >= duration - 20.0);
+                    || (duration > 20.0 && state.position_secs as f64 >= duration - 20.0)
+                    || (crossfade > 0.0
+                        && duration > crossfade_lead
+                        && state.position_secs as f64 >= duration - crossfade_lead);
                 if !trigger {
                     return;
                 }
@@ -703,6 +710,11 @@ impl Daemon {
     }
 
     pub(super) fn on_tick(&mut self) {
+        // Advance crossfades / clean up finished outgoing sinks before
+        // checking whether a transition has started.
+        if let Some(engine) = self.engine.as_mut() {
+            engine.on_tick();
+        }
         // The queued track took over without a gap: move the queue along.
         // play_next lands on that track, which start_play_track recognizes.
         if self

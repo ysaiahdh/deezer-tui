@@ -55,12 +55,18 @@ impl Client {
             }
         }
 
-        // e : toggle equalizer (not during text input), from any page
-        if key.code == KeyCode::Char('e')
+        // e : toggle equalizer enabled/disabled (bypass), E : equalizer editor
+        if matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E'))
             && self.view.screen == Screen::Main
             && !self.view.is_text_input_active()
             && !popup_typing
         {
+            if key.code == KeyCode::Char('e') {
+                let mut eq = self.view.equalizer.clone();
+                eq.enabled = !eq.enabled;
+                self.view.equalizer = eq.clone();
+                return KeyAction::SendCommand(Command::SetEqualizer { settings: eq });
+            }
             if matches!(self.view.overlay, Some(Overlay::Equalizer { .. })) {
                 self.view.pop_overlay();
             } else {
@@ -97,6 +103,17 @@ impl Client {
         if key.code == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL) {
             if self.view.screen == Screen::Main {
                 self.view.focus_filter_input(true);
+            }
+            return KeyAction::Continue;
+        }
+
+        // Ctrl+K or : : open the Command Palette from any screen.
+        if (key.code == KeyCode::Char('k') && key.modifiers.contains(KeyModifiers::CONTROL))
+            || key.code == KeyCode::Char(':')
+        {
+            if !self.view.is_text_input_active() && self.view.screen == Screen::Main {
+                self.view.popup = Some(PopupMenu::command_palette());
+                return KeyAction::Continue;
             }
             return KeyAction::Continue;
         }
@@ -346,6 +363,27 @@ impl Client {
                 KeyCode::Backspace => {
                     self.view.genres_filter_input.pop();
                     self.view.apply_genres_filter();
+                    return KeyAction::Continue;
+                }
+                _ => return KeyAction::Continue,
+            }
+        }
+
+        // Moods filter typing mode
+        if self.view.moods_filter_typing {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.view.moods_filter_typing = false;
+                    return KeyAction::Continue;
+                }
+                KeyCode::Char(c) => {
+                    self.view.moods_filter_input.push(c);
+                    self.view.apply_moods_filter();
+                    return KeyAction::Continue;
+                }
+                KeyCode::Backspace => {
+                    self.view.moods_filter_input.pop();
+                    self.view.apply_moods_filter();
                     return KeyAction::Continue;
                 }
                 _ => return KeyAction::Continue,

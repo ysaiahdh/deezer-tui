@@ -43,7 +43,7 @@ use crate::release_notes::{self, NoteLine};
 use deezer_core::offline::OfflineTrack;
 
 use crate::protocol::{
-    connect, connect_sync, pid_path, read_line, ActiveTab, ClientWriteHalf, Command,
+    connect, connect_sync, pid_path, read_line, ActiveTab, AudioSettings, ClientWriteHalf, Command,
     DaemonSnapshot, ExploreCategory, FavoritesCategory, GenreDetailSubTab, GenreItem, MoodEntry,
     NavOverlay, OfflineCategory, RadioItem, Screen, SearchCategory, ServerMessage,
 };
@@ -60,8 +60,8 @@ use ui_types::contains;
 #[allow(unused_imports)]
 pub use ui_types::PopupMenuItem;
 pub use ui_types::{
-    ClickAreas, ClickTarget, InputMode, LoginMode, Overlay, PlaylistSort, PopupAction, PopupMenu,
-    PopupTarget, RowsArea, RowsKind, SubMenu,
+    ClickAreas, ClickTarget, CommandPalette, InputMode, LoginMode, Overlay, PlaylistSort,
+    PopupAction, PopupMenu, PopupTarget, RowsArea, RowsKind, SubMenu,
 };
 
 const TICK_RATE: Duration = Duration::from_millis(50);

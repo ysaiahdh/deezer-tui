@@ -14,6 +14,62 @@ use deezer_core::offline::OfflineTrack;
 use deezer_core::player::eq::EqSettings;
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
 
+/// Playback audio settings edited from the Audio popup (persisted in config).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AudioSettings {
+    /// Playback speed ratio (0.5..=2.0, resampling).
+    #[serde(default = "default_playback_speed")]
+    pub playback_speed: f32,
+    /// Stereo balance (-1 full left .. +1 full right).
+    #[serde(default)]
+    pub balance: f32,
+    /// Downmix both channels to mono.
+    #[serde(default)]
+    pub mono: bool,
+    /// Loudness normalization (ReplayGain metadata or RMS estimation).
+    #[serde(default)]
+    pub normalize_audio: bool,
+    /// Crossfade duration in seconds (0 = sample-exact gapless).
+    #[serde(default)]
+    pub crossfade_secs: f32,
+}
+
+fn default_playback_speed() -> f32 {
+    1.0
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            playback_speed: 1.0,
+            balance: 0.0,
+            mono: false,
+            normalize_audio: false,
+            crossfade_secs: 0.0,
+        }
+    }
+}
+
+impl AudioSettings {
+    pub fn sanitize(&mut self) {
+        self.playback_speed = if self.playback_speed.is_finite() {
+            self.playback_speed.clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
+        self.balance = if self.balance.is_finite() {
+            self.balance.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        self.crossfade_secs = if self.crossfade_secs.is_finite() {
+            self.crossfade_secs.clamp(0.0, 12.0)
+        } else {
+            0.0
+        };
+    }
+}
+
 /// Commands sent from the TUI client to the daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
@@ -196,6 +252,14 @@ pub enum Command {
     SetQuality { quality: AudioQuality },
     /// Replace the equalizer settings (applied live, persisted to config).
     SetEqualizer { settings: EqSettings },
+    /// Replace playback audio settings (speed, balance, mono, normalization,
+    /// crossfade); applied live and persisted to config.
+    SetAudioSettings { settings: AudioSettings },
+    /// Refresh the list of available output devices in the daemon snapshot.
+    ListOutputDevices,
+    /// Switch the audio output device (`None` = system default) without
+    /// restarting the daemon; persisted to config.
+    SetOutputDevice { device: Option<String> },
     /// Graceful shutdown — daemon exits.
     Shutdown,
 }
@@ -437,6 +501,14 @@ pub struct DaemonSnapshot {
     pub repeat: RepeatMode,
     #[serde(default)]
     pub equalizer: EqSettings,
+    #[serde(default)]
+    pub audio: AudioSettings,
+    /// Preferred output device name (`None` = system default).
+    #[serde(default)]
+    pub output_device: Option<String>,
+    /// Output devices currently available on the host.
+    #[serde(default)]
+    pub output_devices: Vec<String>,
 
     // Queue
     #[serde(default)]
@@ -595,6 +667,9 @@ impl Default for DaemonSnapshot {
             shuffle: false,
             repeat: RepeatMode::Off,
             equalizer: EqSettings::default(),
+            audio: AudioSettings::default(),
+            output_device: None,
+            output_devices: Vec::new(),
             queue: Vec::new(),
             queue_index: 0,
             search_results: Vec::new(),

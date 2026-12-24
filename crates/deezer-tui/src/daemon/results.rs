@@ -21,7 +21,14 @@ impl Daemon {
                 AsyncResult::MasterKeyReady(key) => {
                     self.master_key = Some(key);
                     self.status_msg = Some(t().status_ready.into());
-                    match PlayerEngine::new(key, Arc::clone(&self.player_state), self.eq.clone()) {
+                    match PlayerEngine::new(
+                        key,
+                        Arc::clone(&self.player_state),
+                        self.eq.clone(),
+                        self.fx.clone(),
+                        self.config.output_device.clone(),
+                        self.config.crossfade_secs,
+                    ) {
                         Ok(engine) => {
                             engine.set_volume(self.config.volume);
                             self.engine = Some(engine);

@@ -13,6 +13,9 @@ pub struct ViewState {
     pub duration_secs: u64,
     pub volume: f32,
     pub equalizer: EqSettings,
+    pub audio: AudioSettings,
+    pub output_device: Option<String>,
+    pub output_devices: Vec<String>,
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub queue: Vec<TrackData>,
@@ -77,6 +80,11 @@ pub struct ViewState {
     /// Fuzzy filter of the open playlist detail modal's track list (`/`).
     pub playlist_detail_filter_input: String,
     pub playlist_detail_filter_typing: bool,
+    /// Fuzzy filter of the Explore > Moods list (`/`).
+    pub moods_filter_input: String,
+    pub moods_filter_typing: bool,
+    pub moods_filtered: Vec<MoodEntry>,
+    pub moods_filter_selected: usize,
     /// Display order of the playlist detail modal (`o`). Client-only.
     pub playlist_detail_sort: PlaylistSort,
     /// Sort a playlist opens with, from `config.json`'s `sort_order`.
@@ -224,6 +232,9 @@ impl ViewState {
             duration_secs: snap.duration_secs,
             volume: snap.volume,
             equalizer: snap.equalizer.clone(),
+            audio: snap.audio.clone(),
+            output_device: snap.output_device.clone(),
+            output_devices: snap.output_devices.clone(),
             shuffle: snap.shuffle,
             repeat: snap.repeat,
             queue: snap.queue.clone(),
@@ -293,6 +304,10 @@ impl ViewState {
             playlist_detail_filter_typing: false,
             playlist_detail_sort: default_playlist_sort,
             default_playlist_sort,
+            moods_filter_input: String::new(),
+            moods_filter_typing: false,
+            moods_filtered: Vec::new(),
+            moods_filter_selected: 0,
             release_notes: Vec::new(),
             genre_detail: snap.genre_detail.clone(),
             genre_detail_loading: snap.genre_detail_loading,
@@ -570,6 +585,8 @@ impl ViewState {
                     | Overlay::QualityPicker { .. }
                     | Overlay::LanguagePicker { .. }
                     | Overlay::Equalizer { .. }
+                    | Overlay::Audio { .. }
+                    | Overlay::EqSaveName { .. }
                     | Overlay::Info { .. }
                     | Overlay::UpdateAvailable { .. }
                     | Overlay::Updating { .. }
@@ -663,7 +680,13 @@ impl ViewState {
                 self.apply_favorites_filter();
             }
             ActiveTab::Explore => match self.explore_category {
-                ExploreCategory::Moods => {}
+                ExploreCategory::Moods => {
+                    self.moods_filter_typing = true;
+                    if clear {
+                        self.moods_filter_input.clear();
+                    }
+                    self.apply_moods_filter();
+                }
                 ExploreCategory::Categories => {
                     self.genres_filter_typing = true;
                     if clear {
@@ -704,6 +727,7 @@ impl ViewState {
         self.favorites_filter_typing = false;
         self.radio_filter_typing = false;
         self.genres_filter_typing = false;
+        self.moods_filter_typing = false;
         self.offline_filter_typing = false;
         self.playlist_detail_filter_typing = false;
         if let Some(SubMenu::PlaylistPicker { filter_typing, .. }) = self
@@ -774,6 +798,24 @@ impl ViewState {
         self.radios_selected = 0;
     }
 
+    /// Apply the current filter text to the full moods list.
+    pub(super) fn apply_moods_filter(&mut self) {
+        if self.moods_filter_input.is_empty() {
+            self.moods_filtered = self.moods.clone();
+        } else {
+            let query = self.moods_filter_input.to_lowercase();
+            self.moods_filtered = self
+                .moods
+                .iter()
+                .filter(|m| fuzzy_match(&query, &m.title.to_lowercase()))
+                .cloned()
+                .collect();
+        }
+        self.moods_filter_selected = self
+            .moods_filter_selected
+            .min(self.moods_filtered.len().saturating_sub(1));
+    }
+
     /// Apply the current filter text to the full favorites list.
     pub(super) fn apply_favorites_filter(&mut self) {
         let query = self.favorites_filter_input.to_lowercase();
@@ -805,6 +847,7 @@ impl ViewState {
             || self.radio_filter_typing
             || self.genres_filter_typing
             || self.favorites_filter_typing
+            || self.moods_filter_typing
             || self.offline_filter_typing
             || self.offline_detail_filter_typing
             || self.playlist_detail_filter_typing

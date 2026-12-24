@@ -20,7 +20,7 @@ pub(super) fn draw_equalizer(frame: &mut Frame, view: &ViewState, column: usize)
     const COL_W: usize = 5;
     const GLOBAL_W: usize = 6;
     // status (1) + blank (1) + freq (1) + gains (1) + blank (1) + hints (2) + borders (2)
-    const CHROME_H: i32 = 9;
+    const CHROME_H: i32 = 10;
 
     let s = t();
     let eq = &view.equalizer;
@@ -56,7 +56,7 @@ pub(super) fn draw_equalizer(frame: &mut Frame, view: &ViewState, column: usize)
     } else {
         ("OFF", "[● ]", Theme::dim())
     };
-    let left = format!("{}: {}", s.eq_preset, eq.preset.label());
+    let left = format!("{}: {}", s.eq_preset, eq.active_label());
     let right = format!("{status:<3} {switch}");
     let pad = (inner.width as usize).saturating_sub(left.chars().count() + right.len());
     lines.push(Line::from(vec![
@@ -193,6 +193,7 @@ pub(super) fn draw_equalizer(frame: &mut Frame, view: &ViewState, column: usize)
     };
     lines.push(hints(&[s.eq_hint_band, s.eq_hint_gain, s.eq_hint_toggle]));
     lines.push(hints(&[s.eq_hint_preset, s.eq_hint_reset]));
+    lines.push(hints(&[s.eq_hint_custom]));
 
     frame.render_widget(Paragraph::new(lines), inner);
 }

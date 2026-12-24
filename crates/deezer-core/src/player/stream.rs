@@ -156,6 +156,10 @@ struct StreamBuffer {
     /// Written only at offsets `>= len` by the single writer and read only
     /// below `len`, so positional I/O needs no lock around it.
     file: File,
+    /// Number of live `StreamReader`s on this buffer. Dropping the last one
+    /// cancels the download, unless the buffer was handed to another reader
+    /// first (hot output-device switch).
+    readers: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -273,6 +277,7 @@ impl StreamBuffer {
             grew: Condvar::new(),
             total_len,
             file: anonymous_cache_file()?,
+            readers: std::sync::atomic::AtomicUsize::new(0),
         })
     }
 
@@ -345,6 +350,18 @@ impl StreamHandle {
             _ => 0.0,
         })
     }
+
+    /// Create a new reader over the same decrypted stream, positioned at
+    /// `offset`. Keeps the download alive across a hot device switch: the old
+    /// reader no longer cancels on drop while this one exists.
+    pub fn reopen_at(&self, offset: u64) -> StreamReader {
+        self.0.readers.fetch_add(1, Ordering::Relaxed);
+        StreamReader {
+            buf: Arc::clone(&self.0),
+            pos: offset,
+            cancel_on_drop: true,
+        }
+    }
 }
 
 /// `Read + Seek` view over a track that is still downloading, so playback can
@@ -352,9 +369,19 @@ impl StreamHandle {
 pub struct StreamReader {
     buf: Arc<StreamBuffer>,
     pos: u64,
+    cancel_on_drop: bool,
 }
 
 impl StreamReader {
+    fn new(buf: Arc<StreamBuffer>, pos: u64) -> Self {
+        buf.readers.fetch_add(1, Ordering::Relaxed);
+        Self {
+            buf,
+            pos,
+            cancel_on_drop: true,
+        }
+    }
+
     pub fn handle(&self) -> StreamHandle {
         StreamHandle(Arc::clone(&self.buf))
     }
@@ -433,7 +460,15 @@ impl Seek for StreamReader {
 
 impl Drop for StreamReader {
     fn drop(&mut self) {
-        self.buf.cancel();
+        if self.cancel_on_drop {
+            // Only the last reader cancels: during a hot device switch a new
+            // reader is created before the old decoder is dropped.
+            if self.buf.readers.fetch_sub(1, Ordering::Relaxed) == 1 {
+                self.buf.cancel();
+            }
+        } else {
+            self.buf.readers.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -618,7 +653,7 @@ pub async fn stream_and_decrypt(
     });
 
     match ready_rx.await {
-        Ok(Ok(())) => Ok(StreamReader { buf, pos: 0 }),
+        Ok(Ok(())) => Ok(StreamReader::new(buf, 0)),
         Ok(Err(e)) => Err(e),
         Err(_) => Err(DeezerError::Http("stream task ended unexpectedly".into())),
     }
@@ -630,10 +665,7 @@ mod tests {
     use std::thread;
 
     fn reader(total_len: Option<u64>) -> StreamReader {
-        StreamReader {
-            buf: Arc::new(StreamBuffer::new(total_len).unwrap()),
-            pos: 0,
-        }
+        StreamReader::new(Arc::new(StreamBuffer::new(total_len).unwrap()), 0)
     }
 
     #[test]

@@ -46,6 +46,24 @@ pub struct Config {
     /// Bytes buffered before the next track starts downloading.
     #[serde(default = "default_prebuffer_bytes")]
     pub prebuffer_bytes: usize,
+    /// Optional crossfade between tracks, in seconds (0 = sample-exact gapless).
+    #[serde(default)]
+    pub crossfade_secs: f32,
+    /// Playback speed ratio (0.5..=2.0, resampling).
+    #[serde(default = "default_speed")]
+    pub playback_speed: f32,
+    /// Stereo balance (-1 = left, +1 = right).
+    #[serde(default)]
+    pub balance: f32,
+    /// Downmix to mono.
+    #[serde(default)]
+    pub mono: bool,
+    /// Loudness normalization (ReplayGain metadata or simple RMS estimate).
+    #[serde(default)]
+    pub normalize_audio: bool,
+    /// Preferred output device name; `None` uses the system default.
+    #[serde(default)]
+    pub output_device: Option<String>,
     /// Upper bound in seconds of the exponential backoff after a stream
     /// interruption (micro-coupure réseau).
     #[serde(default = "default_backoff_max")]
@@ -106,6 +124,10 @@ fn default_volume() -> f32 {
     0.8
 }
 
+fn default_speed() -> f32 {
+    1.0
+}
+
 fn default_cache_ttl() -> u64 {
     5 * 60
 }
@@ -133,6 +155,12 @@ impl Default for Config {
             equalizer: EqSettings::default(),
             cache_ttl_secs: default_cache_ttl(),
             prebuffer_bytes: default_prebuffer_bytes(),
+            crossfade_secs: 0.0,
+            playback_speed: default_speed(),
+            balance: 0.0,
+            mono: false,
+            normalize_audio: false,
+            output_device: None,
             cdn_backoff_secs: default_backoff_max(),
             low_data: false,
         }

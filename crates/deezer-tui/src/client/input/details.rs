@@ -327,6 +327,10 @@ impl Client {
                 // Ignore all keys while update is in progress
                 KeyAction::Continue
             }
+            Overlay::Audio { .. } | Overlay::EqSaveName { .. } => {
+                // These overlays are handled elsewhere; ignore keys here.
+                KeyAction::Continue
+            }
         }
     }
 

@@ -154,6 +154,9 @@ impl ViewState {
             duration_secs,
             volume,
             equalizer,
+            audio,
+            output_device,
+            output_devices,
             shuffle,
             repeat,
             queue,
@@ -210,6 +213,9 @@ impl ViewState {
         self.duration_secs = snap.duration_secs;
         self.volume = snap.volume;
         self.equalizer = snap.equalizer;
+        self.audio = snap.audio;
+        self.output_device = snap.output_device;
+        self.output_devices = snap.output_devices;
         self.shuffle = snap.shuffle;
         self.repeat = snap.repeat;
         self.queue = snap.queue;

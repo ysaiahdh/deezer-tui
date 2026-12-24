@@ -103,6 +103,13 @@ pub enum SubMenu {
     ConfirmRemoveFavorite {
         confirm_yes: bool,
     },
+    /// Command palette popup (`Ctrl+K` / `:`): all commands, fuzzy-filtered.
+    CommandPalette {
+        items: Vec<CommandPaletteItem>,
+        filter_input: String,
+        filter_typing: bool,
+        selected: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -284,6 +291,256 @@ impl PopupMenu {
             target: PopupTarget::Track(Box::new(track)),
             is_favorite,
             sub_menu: None,
+            playlist_context: None,
+        }
+    }
+
+    /// Build the Command Palette popup listing every command.
+    pub fn command_palette() -> Self {
+        let s = t();
+        let items = vec![
+            CommandPaletteItem {
+                label: s.nav_search.into(),
+                shortcut: " / or Ctrl+F ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.nav_tabs.into(),
+                shortcut: " Tab / Shift+Tab ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.nav_categories.into(),
+                shortcut: " h / l or Left / Right ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.nav_list.into(),
+                shortcut: " j / k or Up / Down ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.nav_first_last.into(),
+                shortcut: " Home / End ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.nav_page.into(),
+                shortcut: " PgUp / PgDn ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.play_pause.into(),
+                shortcut: " Space ".into(),
+                command: Some(Command::TogglePause),
+            },
+            CommandPaletteItem {
+                label: s.next.into(),
+                shortcut: " n ".into(),
+                command: Some(Command::NextTrack),
+            },
+            CommandPaletteItem {
+                label: s.prev.into(),
+                shortcut: " b ".into(),
+                command: Some(Command::PrevTrack),
+            },
+            CommandPaletteItem {
+                label: s.shuffle.into(),
+                shortcut: " s ".into(),
+                command: Some(Command::ToggleShuffle),
+            },
+            CommandPaletteItem {
+                label: s.repeat.into(),
+                shortcut: " r ".into(),
+                command: Some(Command::CycleRepeat),
+            },
+            CommandPaletteItem {
+                label: s.seek_forward.into(),
+                shortcut: " Ctrl+Right ".into(),
+                command: Some(Command::SeekForward { secs: 10 }),
+            },
+            CommandPaletteItem {
+                label: s.seek_backward.into(),
+                shortcut: " Ctrl+Left ".into(),
+                command: Some(Command::SeekBackward { secs: 10 }),
+            },
+            CommandPaletteItem {
+                label: s.like_track.into(),
+                shortcut: " L / Ctrl+L ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.volume_up.into(),
+                shortcut: " + / = ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.volume_down.into(),
+                shortcut: " - ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.context_menu.into(),
+                shortcut: " x / m ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.album_detail.into(),
+                shortcut: " a ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.artist_detail.into(),
+                shortcut: " t ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.cmd_waiting_list.into(),
+                shortcut: " w ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.playing_menu.into(),
+                shortcut: " Ctrl+Space ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.help.into(),
+                shortcut: " ? ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.settings.into(),
+                shortcut: " Ctrl+O ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.info.into(),
+                shortcut: " i ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.equalizer.into(),
+                shortcut: " e ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.flow.into(),
+                shortcut: " f ".into(),
+                command: Some(Command::StartFlow),
+            },
+            CommandPaletteItem {
+                label: s.shuffle_favorites.into(),
+                shortcut: " g ".into(),
+                command: Some(Command::ShuffleFavorites),
+            },
+            CommandPaletteItem {
+                label: s.refresh_favorites.into(),
+                shortcut: " R ".into(),
+                command: Some(Command::RefreshFavorites),
+            },
+            CommandPaletteItem {
+                label: s.quit.into(),
+                shortcut: " q ".into(),
+                command: Some(Command::Shutdown),
+            },
+            CommandPaletteItem {
+                label: s.detach.into(),
+                shortcut: " Ctrl+Z ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.login.into(),
+                shortcut: " Enter / w (login screen) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.rename_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.delete_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.create_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.add_to_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.remove_from_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.download_for_offline.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.download_album.into(),
+                shortcut: " (popup / album detail) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.download_playlist.into(),
+                shortcut: " (popup) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.quality.into(),
+                shortcut: " (settings) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.eq_preset.into(),
+                shortcut: " p / P (in EQ) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.sort.into(),
+                shortcut: " o (in playlist detail) ".into(),
+                command: None,
+            },
+            CommandPaletteItem {
+                label: s.search.into(),
+                shortcut: " / on search tab ".into(),
+                command: None,
+            },
+        ];
+        Self {
+            title: None,
+            items: Vec::new(),
+            selected: 0,
+            target: PopupTarget::Track(Box::new(TrackData {
+                track_id: String::new(),
+                title: String::new(),
+                artist: String::new(),
+                artist_id: None,
+                album: String::new(),
+                duration: String::new(),
+                album_picture: String::new(),
+                album_id: None,
+                track_token: None,
+                md5_origin: String::new(),
+                fallback: None,
+                direct_stream_url: None,
+                date_add: 0,
+            })),
+            is_favorite: false,
+            sub_menu: Some(SubMenu::CommandPalette {
+                items,
+                filter_input: String::new(),
+                filter_typing: false,
+                selected: 0,
+            }),
             playlist_context: None,
         }
     }
@@ -489,6 +746,24 @@ impl PopupMenu {
     }
 }
 
+/// One entry in the Command Palette: label + shortcut + optional command.
+#[derive(Debug, Clone)]
+pub struct CommandPaletteItem {
+    pub label: String,
+    pub shortcut: String,
+    /// When `Some`, pressing Enter sends this command to the daemon.
+    pub command: Option<crate::protocol::Command>,
+}
+
+/// The Command Palette popup state.
+#[derive(Debug, Clone)]
+pub struct CommandPalette {
+    pub items: Vec<CommandPaletteItem>,
+    pub filter_input: String,
+    pub filter_typing: bool,
+    pub selected: usize,
+}
+
 /// Overlay menus independent from track popups.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Overlay {
@@ -505,6 +780,10 @@ pub enum Overlay {
     /// Graphic equalizer; `column` is the focused column: 0 is the global
     /// gain, band `i` is column `i + 1`.
     Equalizer { column: usize },
+    /// Audio settings popup; `selected` is the focused control (0..=5).
+    Audio { selected: usize },
+    /// Name prompt for saving the current equalizer curve.
+    EqSaveName { input: String, cursor: usize },
     /// Album detail view. `from_artist` is true when opened from the artist detail page.
     AlbumDetail { from_artist: bool },
     /// Artist detail view.

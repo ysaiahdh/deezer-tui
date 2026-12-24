@@ -69,7 +69,8 @@ pub(super) fn draw_help_overlay(frame: &mut Frame, view: &ViewState, scroll: usi
         (Some("?"), s.help_this_help),
         (Some("Ctrl+O"), s.help_settings),
         (Some("i"), s.help_info),
-        (Some("e"), s.help_equalizer),
+        (Some("e"), s.help_eq_bypass),
+        (Some("E"), s.help_eq_editor),
         // Actions
         (None, s.help_section_actions),
         (Some("f"), s.help_start_flow),

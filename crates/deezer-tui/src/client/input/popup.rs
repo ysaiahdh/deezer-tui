@@ -288,7 +288,88 @@ impl Client {
                     }
                     _ => return KeyAction::Continue,
                 },
+                SubMenu::CommandPalette { .. } => {}
             }
+        }
+
+        // Command Palette sub-menu
+        if let Some(SubMenu::CommandPalette {
+            items,
+            filter_input,
+            filter_typing,
+            selected,
+        }) = popup.sub_menu.as_mut()
+        {
+            let query = filter_input.to_lowercase();
+            let filtered: Vec<usize> = if query.is_empty() {
+                (0..items.len()).collect()
+            } else {
+                items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| fuzzy_match(&query, &item.label.to_lowercase()))
+                    .map(|(i, _)| i)
+                    .collect()
+            };
+
+            if *filter_typing {
+                match key.code {
+                    KeyCode::Esc => {
+                        *filter_typing = false;
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Enter => {
+                        *filter_typing = false;
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Backspace => {
+                        filter_input.pop();
+                        *selected = (*selected).min(filtered.len().saturating_sub(1));
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Char(c) => {
+                        filter_input.push(c);
+                        *selected = (*selected).min(filtered.len().saturating_sub(1));
+                        return KeyAction::Continue;
+                    }
+                    _ => return KeyAction::Continue,
+                }
+            }
+
+            return match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.view.popup = None;
+                    KeyAction::Continue
+                }
+                code if ViewState::nav_up(code, vim_keys) => {
+                    if !filtered.is_empty() {
+                        *selected = (*selected).saturating_sub(1).min(filtered.len() - 1);
+                    }
+                    KeyAction::Continue
+                }
+                code if ViewState::nav_down(code, vim_keys) => {
+                    if !filtered.is_empty() {
+                        *selected = (*selected + 1).min(filtered.len() - 1);
+                    }
+                    KeyAction::Continue
+                }
+                KeyCode::Char('/') => {
+                    *filter_typing = true;
+                    KeyAction::Continue
+                }
+                KeyCode::Enter => {
+                    if !filtered.is_empty() {
+                        let idx = filtered[(*selected).min(filtered.len() - 1)];
+                        let command = items[idx].command.clone();
+                        self.view.popup = None;
+                        if let Some(cmd) = command {
+                            return KeyAction::SendCommand(cmd);
+                        }
+                    }
+                    KeyAction::Continue
+                }
+                _ => KeyAction::Continue,
+            };
         }
 
         // Main popup menu navigation
