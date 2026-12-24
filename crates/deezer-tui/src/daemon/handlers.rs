@@ -269,6 +269,9 @@ impl Daemon {
             Command::RefreshFavorites => {
                 self.refresh_favorites_category();
             }
+            Command::InvalidateCache { target } => {
+                self.start_invalidate_cache(target);
+            }
             Command::SelectUp => {
                 let sel = self.selection_mut();
                 *sel = sel.saturating_sub(1);

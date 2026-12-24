@@ -66,6 +66,7 @@ impl Client {
                             1 => {
                                 // Themes
                                 let current = Theme::current();
+                                self.view.prev_theme = Some(current);
                                 let idx =
                                     ThemeId::ALL.iter().position(|&t| t == current).unwrap_or(0);
                                 self.view
@@ -245,7 +246,10 @@ impl Client {
                 let count = ThemeId::ALL.len();
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        // Save transparency then go back to settings
+                        // Restore previous theme if cancelled, save transparency, go back to settings
+                        if let Some(prev) = self.view.prev_theme.take() {
+                            Theme::set(prev);
+                        }
                         let _ = Config::update(|c| c.bg_transparency = Theme::transparency());
                         self.view.pop_overlay();
                     }
@@ -267,6 +271,7 @@ impl Client {
                     }
                     KeyCode::Enter => {
                         // Confirm selection, save theme + transparency to config, back to settings
+                        self.view.prev_theme = None;
                         let theme_id = ThemeId::ALL[*selected];
                         let _ = Config::update(|c| {
                             c.theme = Some(theme_id.as_str().to_string());
@@ -533,6 +538,16 @@ impl Client {
                 self.view.push_overlay(Overlay::WaitingList { selected: 0 });
                 KeyAction::Continue
             }
+            // Reload this album from the API, bypassing caches.
+            KeyCode::Char('r') => {
+                if let Some(ref detail) = self.view.album_detail {
+                    let album_id = detail.album_id.clone();
+                    return KeyAction::SendCommand(Command::InvalidateCache {
+                        target: crate::protocol::RefreshTarget::Album { album_id },
+                    });
+                }
+                KeyAction::Continue
+            }
             // Player controls (play/pause, prev/next, shuffle, repeat,
             // volume) stay active while this overlay is open.
             other => self
@@ -686,6 +701,16 @@ impl Client {
                 self.view.push_overlay(Overlay::WaitingList { selected: 0 });
                 KeyAction::Continue
             }
+            // Reload this artist from the API, bypassing caches.
+            KeyCode::Char('r') => {
+                if let Some(ref detail) = self.view.artist_detail {
+                    let artist_id = detail.artist_id.clone();
+                    return KeyAction::SendCommand(Command::InvalidateCache {
+                        target: crate::protocol::RefreshTarget::Artist { artist_id },
+                    });
+                }
+                KeyAction::Continue
+            }
             // Player controls (play/pause, prev/next, shuffle, repeat,
             // volume) stay active while this overlay is open.
             other => self
@@ -824,6 +849,16 @@ impl Client {
             // Open waiting list on top of playlist detail
             KeyCode::Char('w') => {
                 self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            // Reload this playlist from the API, bypassing caches.
+            KeyCode::Char('r') => {
+                if let Some(ref detail) = self.view.playlist_detail {
+                    let playlist_id = detail.playlist_id.clone();
+                    return KeyAction::SendCommand(Command::InvalidateCache {
+                        target: crate::protocol::RefreshTarget::Playlist { playlist_id },
+                    });
+                }
                 KeyAction::Continue
             }
             // Player controls (play/pause, prev/next, shuffle, repeat,
@@ -1009,6 +1044,17 @@ impl Client {
                         }
                     }
                 }
+            }
+            // Reload this genre from the API, bypassing caches.
+            KeyCode::Char('r') => {
+                if let Some(ref detail) = self.view.genre_detail {
+                    let genre_id = detail.genre_id;
+                    let name = detail.name.clone();
+                    return KeyAction::SendCommand(Command::InvalidateCache {
+                        target: crate::protocol::RefreshTarget::Genre { genre_id, name },
+                    });
+                }
+                KeyAction::Continue
             }
             // Player controls (play/pause, prev/next, shuffle, repeat,
             // volume) stay active while this overlay is open.

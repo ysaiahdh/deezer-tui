@@ -39,6 +39,21 @@ pub struct Config {
     /// Graphic equalizer settings (disabled by default).
     #[serde(default)]
     pub equalizer: EqSettings,
+    /// TTL in seconds of the API response cache (gateway) before a section is
+    /// revalidated from the Deezer API.
+    #[serde(default = "default_cache_ttl")]
+    pub cache_ttl_secs: u64,
+    /// Bytes buffered before the next track starts downloading.
+    #[serde(default = "default_prebuffer_bytes")]
+    pub prebuffer_bytes: usize,
+    /// Upper bound in seconds of the exponential backoff after a stream
+    /// interruption (micro-coupure réseau).
+    #[serde(default = "default_backoff_max")]
+    pub cdn_backoff_secs: u64,
+    /// Low-data mode: cap quality at MP3 128 and use a smaller prebuffer so
+    /// less data is downloaded on constrained links.
+    #[serde(default)]
+    pub low_data: bool,
 }
 
 /// Display order of a track list.
@@ -91,6 +106,18 @@ fn default_volume() -> f32 {
     0.8
 }
 
+fn default_cache_ttl() -> u64 {
+    5 * 60
+}
+
+fn default_prebuffer_bytes() -> usize {
+    256 * 1024
+}
+
+fn default_backoff_max() -> u64 {
+    30
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -104,6 +131,10 @@ impl Default for Config {
             vim_keys: false,
             sort_order: SortOrder::default(),
             equalizer: EqSettings::default(),
+            cache_ttl_secs: default_cache_ttl(),
+            prebuffer_bytes: default_prebuffer_bytes(),
+            cdn_backoff_secs: default_backoff_max(),
+            low_data: false,
         }
     }
 }

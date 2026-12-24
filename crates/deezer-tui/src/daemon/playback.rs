@@ -53,6 +53,25 @@ impl Daemon {
         });
     }
 
+    /// Quality actually used for a track, honouring low-data mode: cap at MP3
+    /// 128 and drop the prebuffer so less is buffered on constrained links.
+    fn effective_quality(&self) -> AudioQuality {
+        if self.config.low_data && self.config.quality != AudioQuality::Mp3_128 {
+            AudioQuality::Mp3_128
+        } else {
+            self.config.quality
+        }
+    }
+
+    /// Prebuffer size for a download: smaller in low-data mode.
+    fn effective_prebuffer_bytes(&self) -> usize {
+        if self.config.low_data {
+            self.config.prebuffer_bytes.min(64 * 1024)
+        } else {
+            self.config.prebuffer_bytes
+        }
+    }
+
     pub(super) fn start_play_track(&mut self, track: TrackData) {
         // Already queued in the engine (gapless): switch to it there instead
         // of fetching it again. Only the bookkeeping of a track start is left.
@@ -111,7 +130,7 @@ impl Daemon {
 
         self.status_msg = Some(t().loading.into());
 
-        let quality = self.config.quality;
+        let quality = self.effective_quality();
 
         // Whatever was prefetched is only useful if it is this very track;
         // otherwise dropping it cancels its download.
@@ -134,6 +153,8 @@ impl Daemon {
         let cdn_http = self.cdn_http.clone();
         let tx = self.async_tx.clone();
         let not_ready_msg = t().status_player_not_ready;
+        let prebuffer_bytes = self.effective_prebuffer_bytes();
+        let backoff_max = self.config.cdn_backoff_secs;
 
         tokio::spawn(async move {
             let start = Instant::now();
@@ -173,6 +194,8 @@ impl Daemon {
                 cdn_http,
                 track,
                 quality,
+                prebuffer_bytes,
+                backoff_max,
                 master_key,
                 generation,
                 not_ready_msg,
@@ -234,15 +257,31 @@ impl Daemon {
         let Some(engine) = self.engine.as_ref() else {
             return;
         };
+        // Drop a prefetch that is no longer for the upcoming track (queue
+        // edited, shuffle/repeat toggled, quality changed): dropping the
+        // stream cancels its download.
+        let next_id = self.peek_next_track().map(|t| t.track_id);
+        let quality = self.effective_quality();
+        if self.prefetch.as_ref().is_some_and(|p| {
+            next_id.as_deref() != Some(p.track_id.as_str()) || p.quality != quality
+        }) {
+            info!("maybe_prefetch_next: next track changed, dropping prefetch");
+            self.prefetch = None;
+        }
         {
             let state = self.player_state.lock().unwrap();
             if state.status != PlaybackStatus::Playing {
                 return;
             }
-            // Still downloading: wait until enough is buffered ahead.
+            // Prefetch trigger: start when ~75% of the track is buffered, or
+            // in its last 20 seconds (whichever comes first), so the next
+            // track downloads while the current one still plays.
             if let Some(progress) = engine.stream_progress() {
-                let buffered_secs = progress * state.duration_secs as f64;
-                if buffered_secs < state.position_secs as f64 + PREFETCH_MIN_AHEAD_SECS {
+                let duration = state.duration_secs as f64;
+                let buffered_secs = progress * duration;
+                let trigger = buffered_secs >= duration * 0.75
+                    || (duration > 20.0 && state.position_secs as f64 >= duration - 20.0);
+                if !trigger {
                     return;
                 }
             }
@@ -250,7 +289,6 @@ impl Daemon {
         let Some(next) = self.peek_next_track() else {
             return;
         };
-        let quality = self.config.quality;
         if self
             .prefetch
             .as_ref()
@@ -275,6 +313,8 @@ impl Daemon {
         let tx = self.async_tx.clone();
         let generation = self.track_generation;
         let not_ready_msg = t().status_player_not_ready;
+        let prebuffer_bytes = self.effective_prebuffer_bytes();
+        let backoff_max = self.config.cdn_backoff_secs;
         tokio::spawn(async move {
             let track_id = next.track_id.clone();
             let result = fetch_stream(
@@ -282,6 +322,8 @@ impl Daemon {
                 cdn_http,
                 next,
                 quality,
+                prebuffer_bytes,
+                backoff_max,
                 Some(master_key),
                 generation,
                 not_ready_msg,
@@ -310,7 +352,7 @@ impl Daemon {
         let Some(next) = self.peek_next_track() else {
             return;
         };
-        let quality = self.config.quality;
+        let quality = self.effective_quality();
         let Some(Prefetch {
             ready: Some((reader, track, actual_quality)),
             ..
@@ -854,6 +896,8 @@ async fn fetch_stream(
     cdn_http: deezer_core::CdnClient,
     track: TrackData,
     quality: AudioQuality,
+    prebuffer_bytes: usize,
+    backoff_max: u64,
     master_key: Option<[u8; 16]>,
     generation: u64,
     not_ready_msg: &'static str,
@@ -950,6 +994,8 @@ async fn fetch_stream(
         &track.track_id,
         &master_key,
         &cdn_http,
+        prebuffer_bytes,
+        backoff_max,
     )
     .await
     {

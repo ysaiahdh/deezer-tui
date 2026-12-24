@@ -199,6 +199,14 @@ impl Client {
             return KeyAction::Quit;
         }
 
+        // F5: drop the API cache and reload the current view (works over any
+        // overlay, popup or tab).
+        if key.code == KeyCode::F(5) {
+            return KeyAction::SendCommand(Command::InvalidateCache {
+                target: crate::protocol::RefreshTarget::CurrentView,
+            });
+        }
+
         // Popup mode takes priority over overlays (popups can open on top of overlays)
         if self.view.popup.is_some() {
             return self.handle_popup_key(key);

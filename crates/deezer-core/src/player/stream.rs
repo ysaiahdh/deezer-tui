@@ -15,8 +15,21 @@ use crate::api::DeezerClient;
 use crate::decrypt::{self, BLOCK_SIZE};
 use crate::Config;
 
-/// Bytes buffered before playback starts (~2 s of FLAC, ~16 s of MP3 128).
-const PREBUFFER_BYTES: usize = 256 * 1024;
+/// Bounded exponential backoff in seconds after the `retries`-th failed
+/// attempt: 1, 2, 4, ... up to `max`. Capped so a long outage never sleeps
+/// for minutes between attempts.
+fn backoff_seconds(retries: u32, max: u64) -> u64 {
+    let raw = 1u64 << (retries.saturating_sub(1).min(20));
+    raw.min(max)
+}
+
+/// Download tuning passed down to the pump loop: when playback can start and
+/// how long a failed retry may wait.
+#[derive(Debug, Clone, Copy)]
+struct StreamTuning {
+    prebuffer_bytes: usize,
+    backoff_max: u64,
+}
 
 /// Whole-body limit for a streamed download. The CDN client's 30 s timeout is
 /// sized for full downloads of small files; a FLAC track on a slow link can
@@ -467,6 +480,7 @@ async fn pump(
     http: &reqwest::Client,
     track_key: &[u8; 16],
     ready_tx: &mut Option<tokio::sync::oneshot::Sender<Result<(), DeezerError>>>,
+    tuning: StreamTuning,
 ) -> Result<(), DeezerError> {
     let mut pending: Vec<u8> = Vec::with_capacity(4 * BLOCK_SIZE);
     // Bytes in `buf`: always whole blocks until the final append.
@@ -498,7 +512,11 @@ async fn pump(
                         return Err(err);
                     }
                     warn!(err = %err, offset = written, attempt = retries, "Stream interrupted, resuming");
-                    tokio::time::sleep(Duration::from_secs(retries.into())).await;
+                    // Bounded exponential backoff: 1s, 2s, 4s … capped at
+                    // `backoff_max`, so a micro-coupure recovers quickly and a
+                    // long outage stays polite to the server.
+                    let wait = Duration::from_secs(backoff_seconds(retries, tuning.backoff_max));
+                    tokio::time::sleep(wait).await;
                     if buf.is_cancelled() {
                         return Ok(());
                     }
@@ -534,7 +552,7 @@ async fn pump(
             decrypt::decrypt_block(block, first_block + i, track_key)?;
         }
         written = buf.append(&blocks).map_err(cache_error)?;
-        if written >= PREBUFFER_BYTES {
+        if written >= tuning.prebuffer_bytes {
             if let Some(tx) = ready_tx.take() {
                 let _ = tx.send(Ok(()));
             }
@@ -543,14 +561,19 @@ async fn pump(
 }
 
 /// Start downloading an encrypted track and return a reader as soon as
-/// `PREBUFFER_BYTES` are decrypted. The rest keeps downloading in a background
+/// `prebuffer_bytes` are decrypted. The rest keeps downloading in a background
 /// task, decrypting each 2048-byte block as it arrives (Deezer's stripe cipher
 /// restarts its CBC chain on every block, so blocks decrypt independently).
+///
+/// `backoff_max` bounds the exponential backoff used when the connection
+/// drops or stalls.
 pub async fn stream_and_decrypt(
     url: &str,
     track_id: &str,
     master_key: &[u8; 16],
     http: &reqwest::Client,
+    prebuffer_bytes: usize,
+    backoff_max: u64,
 ) -> Result<StreamReader, DeezerError> {
     info!(track_id = %track_id, "Streaming track");
 
@@ -563,9 +586,22 @@ pub async fn stream_and_decrypt(
     let track_id = track_id.to_string();
     let url = url.to_string();
     let http = http.clone();
+    let tuning = StreamTuning {
+        prebuffer_bytes,
+        backoff_max,
+    };
     tokio::spawn(async move {
         let mut ready_tx = Some(ready_tx);
-        let result = pump(&writer, resp, &url, &http, &track_key, &mut ready_tx).await;
+        let result = pump(
+            &writer,
+            resp,
+            &url,
+            &http,
+            &track_key,
+            &mut ready_tx,
+            tuning,
+        )
+        .await;
 
         let total = writer.finish(result.as_ref().err().map(ToString::to_string));
         match &result {

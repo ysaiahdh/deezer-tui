@@ -36,6 +36,7 @@ use crate::protocol::{
     FavoritesCategory, GenreItem, IpcListener, MoodEntry, OfflineCategory, RadioItem, Screen,
     SearchCategory, ServerMessage, ServerWriteHalf,
 };
+
 use deezer_core::api::models::GenreDetail;
 
 const TICK_RATE: Duration = Duration::from_millis(250);
@@ -43,11 +44,6 @@ const TICK_RATE: Duration = Duration::from_millis(250);
 /// Distance kept from the end of the downloaded part when seeking a track that
 /// is still streaming: bytes map to time only roughly (FLAC is VBR).
 const SEEK_SAFETY_MARGIN_SECS: u64 = 5;
-
-/// Audio the current track must have downloaded ahead of playback before the
-/// next one starts downloading, so the two only share the link once the
-/// current one is safe.
-const PREFETCH_MIN_AHEAD_SECS: f64 = 20.0;
 
 /// Async results from background tasks.
 enum AsyncResult {
@@ -192,6 +188,10 @@ enum AsyncResult {
     /// Progress of an ongoing offline playlist download, 0-100.
     OfflineDownloadProgress {
         percent: u8,
+    },
+    /// The API cache was dropped; reload `target` from Deezer.
+    CacheInvalidated {
+        target: crate::protocol::RefreshTarget,
     },
 }
 

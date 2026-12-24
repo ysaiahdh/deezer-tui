@@ -1,10 +1,108 @@
 use super::*;
 
 impl Daemon {
+    /// Drop the API response cache and reload the requested view from Deezer.
+    pub(super) fn start_invalidate_cache(&mut self, target: crate::protocol::RefreshTarget) {
+        let client = Arc::clone(&self.client);
+        let tx = self.async_tx.clone();
+        tokio::spawn(async move {
+            client.lock().await.invalidate_cache();
+            let _ = tx.send(AsyncResult::CacheInvalidated { target });
+        });
+    }
+
+    /// Reload `target` once the API cache has been dropped.
+    pub(super) fn apply_cache_invalidation(&mut self, target: crate::protocol::RefreshTarget) {
+        use crate::protocol::RefreshTarget;
+        match target {
+            RefreshTarget::Album { album_id } => self.start_load_album_detail(album_id),
+            RefreshTarget::Artist { artist_id } => self.start_load_artist_detail(artist_id),
+            RefreshTarget::Playlist { playlist_id } => {
+                // Drop the favorites cache copy too so the reload truly hits
+                // the API instead of being served from disk.
+                if self.playlist_details_remove(&playlist_id) {
+                    self.favorites_cache.save();
+                }
+                self.start_load_playlist_detail(playlist_id);
+            }
+            RefreshTarget::Genre { genre_id, name } => {
+                self.start_load_genre_detail(genre_id, name);
+            }
+            RefreshTarget::CurrentView => self.refresh_current_view(),
+        }
+    }
+
+    fn playlist_details_remove(&mut self, playlist_id: &str) -> bool {
+        self.favorites_cache
+            .playlist_details
+            .remove(playlist_id)
+            .is_some()
+    }
+
+    /// Reload the view currently shown by the daemon (global F5).
+    fn refresh_current_view(&mut self) {
+        use crate::protocol::NavOverlay;
+        match self.nav_overlay.clone() {
+            Some(NavOverlay::AlbumDetail { .. }) => {
+                if let Some(album_id) = self.album_detail.as_ref().map(|d| d.album_id.clone()) {
+                    self.start_load_album_detail(album_id);
+                }
+            }
+            Some(NavOverlay::ArtistDetail) => {
+                if let Some(artist_id) = self.artist_detail.as_ref().map(|d| d.artist_id.clone()) {
+                    self.start_load_artist_detail(artist_id);
+                }
+            }
+            Some(NavOverlay::PlaylistDetail) => {
+                if let Some(playlist_id) =
+                    self.playlist_detail.as_ref().map(|d| d.playlist_id.clone())
+                {
+                    if self.playlist_details_remove(&playlist_id) {
+                        self.favorites_cache.save();
+                    }
+                    self.start_load_playlist_detail(playlist_id);
+                }
+            }
+            Some(NavOverlay::GenreDetail) => {
+                if let Some((genre_id, name)) = self
+                    .genre_detail
+                    .as_ref()
+                    .map(|d| (d.genre_id, d.name.clone()))
+                {
+                    self.start_load_genre_detail(genre_id, name);
+                }
+            }
+            None => match self.active_tab {
+                ActiveTab::Search => {
+                    if !self.last_search_query.is_empty() {
+                        self.start_search(self.last_search_query.clone());
+                    }
+                }
+                ActiveTab::Favorites => self.refresh_favorites_category(),
+                ActiveTab::Explore => match self.explore_category {
+                    ExploreCategory::Moods => {
+                        self.moods.clear();
+                        self.start_load_moods();
+                    }
+                    ExploreCategory::Categories => self.start_load_genres(),
+                    ExploreCategory::Radios => self.start_load_radios(),
+                },
+                ActiveTab::Downloads => {
+                    self.offline_index = OfflineIndex::load();
+                }
+            },
+        }
+    }
+
     pub(super) fn start_search(&mut self, query: String) {
         if self.is_offline {
             self.status_msg = Some(t().no_internet.into());
             return;
+        }
+        // Persist the query in the recent-search history (served from the
+        // favorites cache file on startup).
+        if self.favorites_cache.push_recent_search(&query) {
+            self.favorites_cache.save();
         }
         self.search_loading = true;
         let client = Arc::clone(&self.client);

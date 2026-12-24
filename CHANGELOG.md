@@ -7,6 +7,10 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Windows: media keys, the volume overlay and the "now playing" panel control playback
 - Favorites added on another device (web player or mobile app) now appear in the TUI automatically; `R` forces an immediate refresh of the current favorites list
+- Albums, artists, playlists and genres already visited open instantly from a local cache (5-minute TTL, persisted across restarts)
+- The next track is prepared before the current one ends for an almost seamless transition
+- Micro network drops during playback recover automatically with increasing backoff; recent search queries are remembered across restarts
+- `r` reloads the open album, artist, playlist or genre from Deezer; `F5` clears cached responses and refreshes the current view
 
 ## [1.21.0] - 2026-10-22
 

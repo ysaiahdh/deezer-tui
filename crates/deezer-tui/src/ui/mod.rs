@@ -99,6 +99,15 @@ fn draw_main(frame: &mut Frame, view: &mut ViewState) {
         }
     }
 
+    // Mini-player mode (toggled with `z`, `--mini` CLI flag, or very small terminal <= 8 rows)
+    if view.mini_player || frame.area().height <= 8 {
+        let player_area = frame.area();
+        player::draw(frame, view, player_area);
+        popup::draw(frame, view);
+        draw_notification(frame, view, player_area);
+        return;
+    }
+
     // Tab bar (computed after show_album/show_artist/show_genre)
     draw_tabs(
         frame,

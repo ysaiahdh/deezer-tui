@@ -75,6 +75,10 @@ pub struct FavoritesCache {
     /// Explore > Moods list. Rarely changes — cached forever, refreshed on login.
     #[serde(default)]
     pub moods: Option<Vec<MoodEntry>>,
+    /// Recent search queries, most recent first (bounded to
+    /// [`FavoritesCache::MAX_RECENT_SEARCHES`]).
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
     /// Unix timestamp of the last successful sync from the API, per section
     /// (`tracks`, `artists`, …). Missing means "never synced", so the section
     /// is revalidated on first use — including for files written by an older
@@ -104,6 +108,24 @@ impl FavoritesCache {
     pub const ALBUMS: &'static str = "albums";
     pub const PLAYLISTS: &'static str = "playlists";
     pub const FOLLOWING: &'static str = "following";
+
+    /// Maximum number of recent search queries kept in the history.
+    pub const MAX_RECENT_SEARCHES: usize = 20;
+
+    /// Remember a search query at the front of the history, removing any
+    /// earlier duplicate and keeping only the most recent entries. Returns
+    /// whether the history changed.
+    pub fn push_recent_search(&mut self, query: &str) -> bool {
+        let query = query.trim();
+        if query.is_empty() {
+            return false;
+        }
+        let before = self.recent_searches.clone();
+        self.recent_searches.retain(|q| q != query);
+        self.recent_searches.insert(0, query.to_string());
+        self.recent_searches.truncate(Self::MAX_RECENT_SEARCHES);
+        before != self.recent_searches
+    }
 
     /// File path: `<config_dir>/favorites_cache.json`.
     fn path() -> Option<std::path::PathBuf> {
@@ -274,5 +296,28 @@ mod tests {
         )
         .expect("older cache file must still deserialize");
         assert!(cache.needs_revalidation(FavoritesCache::TRACKS));
+    }
+
+    #[test]
+    fn recent_searches_dedupe_and_bound() {
+        let mut cache = FavoritesCache::default();
+        for i in 0..FavoritesCache::MAX_RECENT_SEARCHES + 5 {
+            assert!(cache.push_recent_search(&format!("q{i}")));
+        }
+        assert_eq!(
+            cache.recent_searches.len(),
+            FavoritesCache::MAX_RECENT_SEARCHES
+        );
+        assert_eq!(cache.recent_searches[0], "q24");
+        // Repeating a query moves it to the front without duplicating.
+        assert!(cache.push_recent_search("q10"));
+        assert_eq!(cache.recent_searches[0], "q10");
+        assert_eq!(
+            cache.recent_searches.iter().filter(|q| *q == "q10").count(),
+            1
+        );
+        // Already at the front: nothing changed.
+        assert!(!cache.push_recent_search("q10"));
+        assert!(!cache.push_recent_search("   "));
     }
 }

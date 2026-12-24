@@ -3,6 +3,17 @@ use super::*;
 impl DeezerClient {
     /// Search for tracks.
     pub async fn search(&self, query: &str) -> Result<SearchResults, DeezerError> {
+        let key = format!("search:{query}");
+        if let Some(results) = self.cache_get(&key) {
+            debug!(query, "search: cache hit");
+            return Ok(results);
+        }
+        let results = self.fetch_search(query).await?;
+        self.cache_put(&key, &results);
+        Ok(results)
+    }
+
+    async fn fetch_search(&self, query: &str) -> Result<SearchResults, DeezerError> {
         let params = json!({
             "query": query,
             "filter": "ALL",
@@ -23,6 +34,21 @@ impl DeezerClient {
 
     /// Search and return results as DisplayItems for a specific category.
     pub async fn search_category(
+        &self,
+        query: &str,
+        category: &str,
+    ) -> Result<Vec<DisplayItem>, DeezerError> {
+        let key = format!("search_category:{category}:{query}");
+        if let Some(items) = self.cache_get(&key) {
+            debug!(query, category, "search_category: cache hit");
+            return Ok(items);
+        }
+        let items = self.fetch_search_category(query, category).await?;
+        self.cache_put(&key, &items);
+        Ok(items)
+    }
+
+    async fn fetch_search_category(
         &self,
         query: &str,
         category: &str,
@@ -80,6 +106,17 @@ impl DeezerClient {
     /// Search every category at once for the "All" view: the top result first,
     /// then the best few hits of each type. One `deezer.pageSearch` call.
     pub async fn search_all(&self, query: &str) -> Result<Vec<DisplayItem>, DeezerError> {
+        let key = format!("search_all:{query}");
+        if let Some(items) = self.cache_get(&key) {
+            debug!(query, "search_all: cache hit");
+            return Ok(items);
+        }
+        let items = self.fetch_search_all(query).await?;
+        self.cache_put(&key, &items);
+        Ok(items)
+    }
+
+    async fn fetch_search_all(&self, query: &str) -> Result<Vec<DisplayItem>, DeezerError> {
         let params = json!({
             "query": query,
             "filter": "ALL",

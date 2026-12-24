@@ -49,6 +49,11 @@ pub enum Command {
     CycleRepeat,
     /// Force-refresh the current favorites category from Deezer.
     RefreshFavorites,
+    /// Drop the API response cache and reload `target` from Deezer.
+    InvalidateCache {
+        #[serde(default)]
+        target: RefreshTarget,
+    },
     /// Navigate list selection up.
     SelectUp,
     /// Navigate list selection down.
@@ -193,6 +198,27 @@ pub enum Command {
     SetEqualizer { settings: EqSettings },
     /// Graceful shutdown — daemon exits.
     Shutdown,
+}
+
+/// What to reload after dropping the API cache (`Command::InvalidateCache`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RefreshTarget {
+    /// Refresh whichever view/tab is currently active.
+    #[default]
+    CurrentView,
+    Album {
+        album_id: String,
+    },
+    Artist {
+        artist_id: String,
+    },
+    Playlist {
+        playlist_id: String,
+    },
+    Genre {
+        genre_id: u64,
+        name: String,
+    },
 }
 
 /// Navigation overlays that are persisted in the daemon across client reconnections.

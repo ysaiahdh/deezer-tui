@@ -37,6 +37,13 @@ impl Daemon {
                     self.start_load_moods();
                     self.start_load_genres();
                 }
+                AsyncResult::CacheInvalidated { target } => {
+                    info!(
+                        ?target,
+                        "process_async: API cache invalidated, reloading view"
+                    );
+                    self.apply_cache_invalidation(target);
+                }
                 AsyncResult::MasterKeyError(err) => {
                     self.status_msg = Some(t().fmt_error(t().status_key_error, &err));
                 }

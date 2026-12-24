@@ -121,6 +121,13 @@ pub struct ViewState {
     /// a client-side push and the daemon's ack of the corresponding nav command.
     pub nav_synced_from_daemon: bool,
     pub toast: Option<Toast>,
+    /// Previous theme before opening ThemePicker (restored on Esc).
+    pub prev_theme: Option<crate::theme::ThemeId>,
+    /// Full navigation history (tab, category, overlay, scroll) for Alt+Left / Alt+Right / Backspace.
+    pub nav_back: Vec<NavSnapshot>,
+    pub nav_forward: Vec<NavSnapshot>,
+    /// Compact mini-player mode (`z` or `--mini`).
+    pub mini_player: bool,
 
     // Cover art image (client-side only)
     pub cover_image: Option<StatefulProtocol>,
@@ -142,6 +149,16 @@ pub struct ViewState {
 
 /// How long a status notification stays visible before hiding itself.
 pub const STATUS_MSG_TTL: Duration = Duration::from_secs(7);
+
+/// Snapshot of a visited view for navigation history (Alt+Left / Alt+Right / Backspace).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavSnapshot {
+    pub tab: ActiveTab,
+    pub category: usize,
+    pub overlay: Option<Overlay>,
+    pub scroll_offset: usize,
+    pub selected_index: usize,
+}
 
 /// A temporary notification message that auto-dismisses.
 #[derive(Debug, Clone)]
@@ -309,6 +326,10 @@ impl ViewState {
             nav_commands: Vec::new(),
             nav_synced_from_daemon: true, // initial snapshot was consumed in the constructor
             toast: None,
+            prev_theme: None,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            mini_player: false,
             cover_image: None,
             cover_image_url: String::new(),
             cover_image_area: None,
@@ -388,6 +409,127 @@ impl ViewState {
             self.nav_commands.push(Command::PopNavOverlay);
         }
         self.overlay = self.overlay_stack.pop();
+    }
+
+    /// Capture the current view (tab, category, overlay, selection, scroll) for history.
+    pub(super) fn snapshot_nav(&self) -> NavSnapshot {
+        let category = match self.active_tab {
+            ActiveTab::Search => SearchCategory::ALL
+                .iter()
+                .position(|c| *c == self.search_category)
+                .unwrap_or(0),
+            ActiveTab::Favorites => FavoritesCategory::ALL
+                .iter()
+                .position(|c| *c == self.favorites_category)
+                .unwrap_or(0),
+            _ => 0,
+        };
+        let (selected_index, scroll_kind) = match &self.overlay {
+            Some(Overlay::AlbumDetail { .. }) => {
+                (self.album_detail_selected, RowsKind::AlbumDetail)
+            }
+            Some(Overlay::ArtistDetail) => (self.artist_detail_selected, RowsKind::ArtistDetail),
+            Some(Overlay::PlaylistDetail { selected }) | Some(Overlay::ShowDetail { selected }) => {
+                (*selected, RowsKind::PlaylistDetail)
+            }
+            Some(Overlay::GenreDetail { selected, .. }) => (*selected, RowsKind::GenreDetail),
+            Some(Overlay::WaitingList { selected }) => (*selected, RowsKind::WaitingList),
+            Some(Overlay::OfflineDetail { selected, .. }) => (*selected, RowsKind::OfflineDetail),
+            _ => {
+                let selected = match self.active_tab {
+                    ActiveTab::Search => self.search_selected,
+                    ActiveTab::Favorites => self.favorites_selected,
+                    ActiveTab::Explore => match self.explore_category {
+                        ExploreCategory::Moods => self.moods_selected,
+                        ExploreCategory::Categories => self.genres_selected,
+                        ExploreCategory::Radios => self.radios_selected,
+                    },
+                    ActiveTab::Downloads => self.offline_selected,
+                };
+                (selected, RowsKind::Tab)
+            }
+        };
+        let scroll_offset = self.scroll.borrow().get(&scroll_kind).copied().unwrap_or(0);
+        NavSnapshot {
+            tab: self.active_tab,
+            category,
+            overlay: self.overlay.clone(),
+            scroll_offset,
+            selected_index,
+        }
+    }
+
+    /// Push the current view onto `nav_back` and clear `nav_forward`.
+    pub(super) fn push_nav_history(&mut self) {
+        let snap = self.snapshot_nav();
+        if self.nav_back.last() != Some(&snap) {
+            self.nav_back.push(snap);
+            if self.nav_back.len() > 50 {
+                self.nav_back.remove(0);
+            }
+        }
+        self.nav_forward.clear();
+    }
+
+    /// Restore a previously captured navigation snapshot (tab, overlay, selection, scroll).
+    pub(super) fn restore_nav(&mut self, snap: NavSnapshot) {
+        self.active_tab = snap.tab;
+        match snap.tab {
+            ActiveTab::Search => {
+                if let Some(category) = SearchCategory::ALL.get(snap.category) {
+                    self.search_category = *category;
+                }
+            }
+            ActiveTab::Favorites => {
+                if let Some(category) = FavoritesCategory::ALL.get(snap.category) {
+                    self.favorites_category = *category;
+                }
+            }
+            _ => {}
+        }
+        self.overlay = snap.overlay;
+        let scroll_kind = match &mut self.overlay {
+            Some(Overlay::AlbumDetail { .. }) => {
+                self.album_detail_selected = snap.selected_index;
+                RowsKind::AlbumDetail
+            }
+            Some(Overlay::ArtistDetail) => {
+                self.artist_detail_selected = snap.selected_index;
+                RowsKind::ArtistDetail
+            }
+            Some(Overlay::PlaylistDetail { selected }) | Some(Overlay::ShowDetail { selected }) => {
+                *selected = snap.selected_index;
+                RowsKind::PlaylistDetail
+            }
+            Some(Overlay::GenreDetail { selected, .. }) => {
+                *selected = snap.selected_index;
+                RowsKind::GenreDetail
+            }
+            Some(Overlay::WaitingList { selected }) => {
+                *selected = snap.selected_index;
+                RowsKind::WaitingList
+            }
+            Some(Overlay::OfflineDetail { selected, .. }) => {
+                *selected = snap.selected_index;
+                RowsKind::OfflineDetail
+            }
+            _ => {
+                match self.active_tab {
+                    ActiveTab::Search => self.search_selected = snap.selected_index,
+                    ActiveTab::Favorites => self.favorites_selected = snap.selected_index,
+                    ActiveTab::Explore => match self.explore_category {
+                        ExploreCategory::Moods => self.moods_selected = snap.selected_index,
+                        ExploreCategory::Categories => self.genres_selected = snap.selected_index,
+                        ExploreCategory::Radios => self.radios_selected = snap.selected_index,
+                    },
+                    ActiveTab::Downloads => self.offline_selected = snap.selected_index,
+                }
+                RowsKind::Tab
+            }
+        };
+        self.scroll
+            .borrow_mut()
+            .insert(scroll_kind, snap.scroll_offset);
     }
 
     /// Set a nav overlay as the top-level (clear stack first).

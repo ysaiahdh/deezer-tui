@@ -593,8 +593,12 @@ pub enum ClickTarget {
     FlowChip,
     /// Heart icon / Like button in the player bar to toggle favorite for current track.
     ToggleLikeCurrentTrack,
-    /// Playing track's name / progress bar in the player bar.
+    /// Playing track's name in the player bar.
     CurrentTrack,
+    /// Progress bar in the player bar (stores rect for seek calculation).
+    ProgressBar(Rect),
+    /// Volume indicator in the player bar (scroll wheel adjusts volume).
+    VolumeBar,
     /// "g Shuffle" button on the Favorites tab.
     ShuffleFavorites,
     /// "Esc Back to …" hint at the top of a detail page.

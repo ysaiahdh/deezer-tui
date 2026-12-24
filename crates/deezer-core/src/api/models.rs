@@ -260,7 +260,7 @@ pub struct MediaSource {
     pub provider: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchResults {
     pub data: Vec<TrackData>,
     #[serde(default)]

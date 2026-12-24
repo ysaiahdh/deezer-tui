@@ -896,6 +896,8 @@ impl Client {
             ClickTarget::ShuffleFavorites => KeyAction::SendCommand(Command::ShuffleFavorites),
             // Player bar: right click only.
             ClickTarget::CurrentTrack => KeyAction::Continue,
+            // Player bar controls added with the progress/volume click targets.
+            ClickTarget::ProgressBar(_) | ClickTarget::VolumeBar => KeyAction::Continue,
             ClickTarget::Back => self.handle_key(KeyEvent::from(KeyCode::Esc)),
             // Focus the left column, as `h` does — only when it has something to
             // scroll, otherwise focus there means nothing.

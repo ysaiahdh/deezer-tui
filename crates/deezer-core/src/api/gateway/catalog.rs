@@ -3,6 +3,17 @@ use super::*;
 impl DeezerClient {
     /// Get album details (title, artist, tracks, cover, release date) via the public API.
     pub async fn get_album_detail(&self, album_id: &str) -> Result<AlbumDetail, DeezerError> {
+        let key = format!("album:{album_id}");
+        if let Some(detail) = self.cache_get(&key) {
+            debug!(album_id, "get_album_detail: cache hit");
+            return Ok(detail);
+        }
+        let detail = self.fetch_album_detail(album_id).await?;
+        self.cache_put(&key, &detail);
+        Ok(detail)
+    }
+
+    async fn fetch_album_detail(&self, album_id: &str) -> Result<AlbumDetail, DeezerError> {
         let url = format!("https://api.deezer.com/album/{}", album_id);
         let resp: serde_json::Value = self
             .http
@@ -105,6 +116,17 @@ impl DeezerClient {
 
     /// Get artist details (name, fans, top tracks, albums) via the public API.
     pub async fn get_artist_detail(&self, artist_id: &str) -> Result<ArtistDetail, DeezerError> {
+        let key = format!("artist:{artist_id}");
+        if let Some(detail) = self.cache_get(&key) {
+            debug!(artist_id, "get_artist_detail: cache hit");
+            return Ok(detail);
+        }
+        let detail = self.fetch_artist_detail(artist_id).await?;
+        self.cache_put(&key, &detail);
+        Ok(detail)
+    }
+
+    async fn fetch_artist_detail(&self, artist_id: &str) -> Result<ArtistDetail, DeezerError> {
         // 1. Fetch artist info
         let url = format!("https://api.deezer.com/artist/{}", artist_id);
         let resp: serde_json::Value = self
@@ -297,6 +319,20 @@ impl DeezerClient {
         &self,
         playlist_id: &str,
     ) -> Result<PlaylistDetail, DeezerError> {
+        let key = format!("playlist:{playlist_id}");
+        if let Some(detail) = self.cache_get(&key) {
+            debug!(playlist_id, "get_playlist_detail: cache hit");
+            return Ok(detail);
+        }
+        let detail = self.fetch_playlist_detail(playlist_id).await?;
+        self.cache_put(&key, &detail);
+        Ok(detail)
+    }
+
+    async fn fetch_playlist_detail(
+        &self,
+        playlist_id: &str,
+    ) -> Result<PlaylistDetail, DeezerError> {
         let params = json!({
             "playlist_id": playlist_id,
             "start": 0,
@@ -426,6 +462,21 @@ impl DeezerClient {
     /// Get the full content of a music genre/category â€” top tracks, albums,
     /// artists, playlists from `/chart/{id}` plus radios from `/genre/{id}/radios`.
     pub async fn get_genre_detail(
+        &self,
+        genre_id: u64,
+        name: String,
+    ) -> Result<super::models::GenreDetail, DeezerError> {
+        let key = format!("genre:{genre_id}");
+        if let Some(detail) = self.cache_get(&key) {
+            debug!(genre_id, "get_genre_detail: cache hit");
+            return Ok(detail);
+        }
+        let detail = self.fetch_genre_detail(genre_id, name).await?;
+        self.cache_put(&key, &detail);
+        Ok(detail)
+    }
+
+    async fn fetch_genre_detail(
         &self,
         genre_id: u64,
         name: String,
