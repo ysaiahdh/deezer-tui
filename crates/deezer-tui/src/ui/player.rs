@@ -120,7 +120,13 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
         .split(chunks[1]);
 
     let ratio = view.progress_percent().min(1.0);
-    let time_label = view.format_position();
+    // Sleep timer: show remaining seconds discreetly in the time label.
+    let mut time_label = view.format_position();
+    if let Some(rem) = view.sleep_timer_remaining_secs {
+        let m = rem / 60;
+        let s = rem % 60;
+        time_label.push_str(&format!(" ⏱ {m:02}:{s:02}"));
+    }
     let progress = Gauge::default()
         .gauge_style(
             Style::default()

@@ -21,9 +21,13 @@ fn print_bash_completions() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="-p --toggle --play --pause --stop -n --next -b --prev -s --status --json --volume --volume-up --volume-down --seek --seek-forward --seek-backward --shuffle --repeat --like --dislike --completions -q --quit -v --version -h --help"
+    opts="-p --toggle --play --pause --stop -n --next -b --prev -s --status --json --volume --volume-up --volume-down --seek --seek-forward --seek-backward --shuffle --repeat --like --dislike --completions -q --quit -v --version -h --help ctl"}
 
     case "${prev}" in
+        ctl)
+            COMPREPLY=( $(compgen -W "play-pause next prev vol status sleep" -- "${cur}") )
+            return 0
+            ;;
         --completions)
             COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
             return 0
@@ -103,6 +107,7 @@ complete -c deezer-tui -l completions -d "Generate shell completions" -x -a "bas
 complete -c deezer-tui -s q -l quit -d "Stop the daemon"
 complete -c deezer-tui -s v -l version -d "Show version info"
 complete -c deezer-tui -s h -l help -d "Show help message"
+complete -c deezer-tui -s c -l ctl -d "Quick commands (play-pause, next, prev, vol, status, sleep)"
 "#;
     let _ = io::stdout().write_all(script.as_bytes());
 }

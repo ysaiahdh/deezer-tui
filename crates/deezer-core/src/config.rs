@@ -72,6 +72,20 @@ pub struct Config {
     /// less data is downloaded on constrained links.
     #[serde(default)]
     pub low_data: bool,
+    /// Sleep timer: stop playback automatically. `None` disables it.
+    /// - `Countdown { seconds }`: stop after `seconds` seconds.
+    /// - `EndOfTrack`: stop at the end of the current track (with fade-out).
+    #[serde(default)]
+    pub sleep_timer: Option<SleepTimerMode>,
+}
+
+/// Sleep timer mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SleepTimerMode {
+    /// Countdown from `seconds` seconds; playback stops when it reaches zero.
+    Countdown { seconds: u64 },
+    /// Stop at the end of the current track (with a 10 s fade-out).
+    EndOfTrack,
 }
 
 /// Display order of a track list.
@@ -163,6 +177,7 @@ impl Default for Config {
             output_device: None,
             cdn_backoff_secs: default_backoff_max(),
             low_data: false,
+            sleep_timer: None,
         }
     }
 }
@@ -321,6 +336,23 @@ mod tests {
         let config = Config::load_from(&path);
         assert_eq!(config.sort_order, SortOrder::DateDesc);
         assert_eq!(config.sort_order.as_str(), "date_desc");
+
+        // Sleep timer round-trips through JSON (CLI-set values survive a save).
+        let cfg: Config = serde_json::from_str("{}").unwrap();
+        assert!(cfg.sleep_timer.is_none());
+        for mode in [
+            SleepTimerMode::Countdown { seconds: 1800 },
+            SleepTimerMode::EndOfTrack,
+        ] {
+            let text = serde_json::to_string(&mode).unwrap();
+            assert_eq!(serde_json::from_str::<SleepTimerMode>(&text).unwrap(), mode);
+        }
+        let json = serde_json::json!({"sleep_timer": SleepTimerMode::Countdown { seconds: 1800 }});
+        let cfg: Config = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            cfg.sleep_timer,
+            Some(SleepTimerMode::Countdown { seconds: 1800 })
+        );
 
         for (text, expected) in [
             ("\"date_desc\"", SortOrder::DateDesc),

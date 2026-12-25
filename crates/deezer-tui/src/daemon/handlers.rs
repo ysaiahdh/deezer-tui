@@ -314,6 +314,21 @@ impl Daemon {
                     RepeatMode::Track => RepeatMode::Off,
                 };
             }
+            Command::SetSleepTimer { mode } => {
+                let _ = Config::update(|c| c.sleep_timer = mode);
+                self.config.sleep_timer = mode;
+                match mode {
+                    Some(SleepTimerMode::Countdown { seconds }) => {
+                        self.sleep_timer_deadline =
+                            Some(Instant::now() + Duration::from_secs(seconds));
+                        self.sleep_fade_active = false;
+                    }
+                    _ => {
+                        self.sleep_timer_deadline = None;
+                        self.sleep_fade_active = false;
+                    }
+                }
+            }
             Command::RefreshFavorites => {
                 self.refresh_favorites_category();
             }
@@ -917,6 +932,23 @@ impl Daemon {
             genre_detail_loading: self.genre_detail_loading,
             nav_overlay: self.nav_overlay.clone(),
             nav_overlay_stack: self.nav_overlay_stack.clone(),
+
+            sleep_timer_remaining_secs: match self.config.sleep_timer {
+                None => None,
+                Some(SleepTimerMode::Countdown { .. }) => self
+                    .sleep_timer_deadline
+                    .map(|d| d.duration_since(Instant::now()).as_secs())
+                    .filter(|r| *r > 0),
+                Some(SleepTimerMode::EndOfTrack) => {
+                    if state.status == PlaybackStatus::Playing
+                        || state.status == PlaybackStatus::Paused
+                    {
+                        (state.duration_secs - state.position_secs).into()
+                    } else {
+                        None
+                    }
+                }
+            },
             status_msg: self.status_msg.clone(),
             login_error: self.login_error.clone(),
             login_loading: self.login_loading,

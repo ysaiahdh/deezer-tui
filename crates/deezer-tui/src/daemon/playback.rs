@@ -251,6 +251,11 @@ impl Daemon {
         if self.is_offline {
             return;
         }
+        // Sleep timer in EndOfTrack mode stops at the current track's end:
+        // no need to prefetch (and download) what would never play.
+        if self.config.sleep_timer == Some(SleepTimerMode::EndOfTrack) {
+            return;
+        }
         let Some(master_key) = self.master_key else {
             return;
         };
@@ -709,7 +714,102 @@ impl Daemon {
         }
     }
 
+    /// Sleep-timer logic: fade-out over the last 10 s before stopping.
+    /// Called every tick; starts the ramp when <= 10 s remain (countdown) or
+    /// when the track is within 10 s of its end (EndOfTrack mode).
+    pub(super) fn update_sleep_timer(&mut self) {
+        let state = match self.player_state.lock() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+
+        // No track playing: drop fade bookkeeping. A countdown whose deadline
+        // already passed is disarmed so a late track start cannot instantly
+        // stop playback.
+        let Some(_current_track) = &state.current_track else {
+            if let Some(deadline) = self.sleep_timer_deadline {
+                if Instant::now() >= deadline {
+                    self.sleep_timer_deadline = None;
+                }
+            }
+            self.sleep_fade_active = false;
+            return;
+        };
+
+        match self.config.sleep_timer {
+            None => {
+                self.sleep_timer_deadline = None;
+                self.sleep_fade_active = false;
+            }
+            Some(SleepTimerMode::EndOfTrack) => {
+                let dur = state.duration_secs;
+                let pos = state.position_secs;
+                let near_end = dur > 0 && pos >= dur.saturating_sub(10);
+                if near_end && state.status == PlaybackStatus::Playing {
+                    if !self.sleep_fade_active {
+                        self.sleep_fade_active = true;
+                        // No crossfade/auto-advance while fading out.
+                        if let Some(engine) = self.engine.as_mut() {
+                            engine.cancel_queued();
+                            engine.start_sleep_fade(((dur - pos) as f32).min(10.0));
+                        }
+                    }
+                } else if !near_end || state.status != PlaybackStatus::Playing {
+                    // Track restarted or paused elsewhere: reset the ramp.
+                    self.sleep_fade_active = false;
+                }
+            }
+            Some(SleepTimerMode::Countdown { .. }) => {
+                let remaining = self
+                    .sleep_timer_deadline
+                    .map(|d| d.duration_since(Instant::now()).as_secs())
+                    .unwrap_or(0);
+                if remaining == 0 {
+                    // Stop now. The ramp has already run over the last
+                    // 10 s (or over whatever is left if ticks were missed).
+                    drop(state);
+                    if !self.sleep_fade_active {
+                        self.sleep_fade_active = true;
+                        if let Some(engine) = self.engine.as_mut() {
+                            engine.start_sleep_fade(remaining as f32);
+                        }
+                    }
+                    self.stop_playback();
+                    return;
+                }
+                if remaining <= 10 && !self.sleep_fade_active {
+                    self.sleep_fade_active = true;
+                    let ramp = remaining.min(10) as f32;
+                    if let Some(engine) = self.engine.as_mut() {
+                        engine.start_sleep_fade(ramp);
+                    }
+                } else if remaining > 10 {
+                    self.sleep_fade_active = false;
+                }
+            }
+        }
+    }
+
+    /// Hard stop used by the sleep timer once the fade-out has finished.
+    fn stop_playback(&mut self) {
+        // Drop any in-flight prefetch so its download is cancelled.
+        self.prefetch = None;
+        if let Some(engine) = self.engine.as_mut() {
+            engine.stop();
+        } else {
+            if let Ok(mut state) = self.player_state.lock() {
+                state.status = PlaybackStatus::Stopped;
+                state.current_track = None;
+                state.position_secs = 0;
+                state.duration_secs = 0;
+            }
+        }
+    }
+
     pub(super) fn on_tick(&mut self) {
+        // Sleep timer: fade-out before stopping (countdown or end-of-track).
+        self.update_sleep_timer();
+
         // Advance crossfades / clean up finished outgoing sinks before
         // checking whether a transition has started.
         if let Some(engine) = self.engine.as_mut() {
@@ -798,9 +898,18 @@ impl Daemon {
 
         // Auto-advance when track finishes
         if let Some(ref engine) = self.engine {
-            if engine.is_finished() {
-                let status = self.player_state.lock().unwrap().status;
-                if status == PlaybackStatus::Playing {
+            let status = self.player_state.lock().unwrap().status;
+            if status == PlaybackStatus::Playing {
+                let pos = self.player_state.lock().unwrap().position_secs;
+                let dur = self.player_state.lock().unwrap().duration_secs;
+                let track_ended = dur > 0 && pos >= dur;
+                if self.config.sleep_timer == Some(SleepTimerMode::EndOfTrack) {
+                    // Stop instead of advancing. Covers both the finished sink
+                    // and a queued source still buffered after the track ended.
+                    if engine.is_finished() || track_ended {
+                        self.stop_playback();
+                    }
+                } else if engine.is_finished() {
                     let repeat = self.player_state.lock().unwrap().repeat;
                     if repeat == RepeatMode::Track {
                         let track = self.player_state.lock().unwrap().current_track.clone();

@@ -30,6 +30,7 @@ use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, PlayerState, RepeatMode};
 use deezer_core::player::stream::StreamReader;
 use deezer_core::Config;
+use deezer_core::SleepTimerMode;
 
 use crate::favorites_cache::FavoritesCache;
 use crate::i18n::t;
@@ -335,6 +336,11 @@ pub struct Daemon {
     // Flow mode — when true, auto-fetch more Flow tracks when queue ends
     flow_active: bool,
 
+    // Sleep timer
+    /// Countdown deadline (Countdown mode), if armed.
+    sleep_timer_deadline: Option<Instant>,
+    /// Whether the sleep-timer fade-out is already ramping for this track.
+    sleep_fade_active: bool,
     // Currently playing mood — when set, auto-fetch more tracks for this mood
     // when the queue ends (mutually exclusive with `flow_active`).
     active_mood: Option<deezer_core::api::models::MoodItem>,
@@ -418,6 +424,15 @@ impl Daemon {
         let cdn_http =
             deezer_core::player::stream::new_cdn_client().map_err(|e| anyhow::anyhow!("{e}"))?;
         let (async_tx, async_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        // Arm the sleep-timer countdown from config (re-armed on every
+        // daemon start; the CLI can also re-arm it while running).
+        let sleep_timer_deadline = match config.sleep_timer {
+            Some(SleepTimerMode::Countdown { seconds }) => {
+                Some(Instant::now() + Duration::from_secs(seconds))
+            }
+            _ => None,
+        };
 
         let mut favorites_cache = FavoritesCache::load();
         // A cache written by an older build is stored in API order (oldest
@@ -530,6 +545,8 @@ impl Daemon {
             fft_magnitudes: Vec::new(),
             prefetch: None,
             flow_active: false,
+            sleep_timer_deadline,
+            sleep_fade_active: false,
             active_mood: None,
             listen_logged_for: None,
 

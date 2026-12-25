@@ -1,6 +1,8 @@
 mod client;
 mod completions;
 mod daemon;
+#[cfg(feature = "discord")]
+mod discord;
 mod favorites_cache;
 mod i18n;
 #[cfg(target_os = "linux")]
@@ -18,6 +20,8 @@ use std::fs;
 
 use anyhow::Result;
 use tracing_subscriber::EnvFilter;
+
+use deezer_core::SleepTimerMode;
 
 use crate::protocol::{connect_sync, send_line, Command};
 use crate::terminal_text::sanitize;
@@ -71,6 +75,9 @@ fn print_help() {
     println!("      --like                Add currently playing track to favorites");
     println!("      --dislike             Dislike currently playing track");
     println!("      --completions <SHELL> Generate shell completions (bash, zsh, fish)");
+    println!("      ctl <cmd>            Quick commands: play-pause, next, prev,");
+    println!("                         vol (+5|-5|50), status --format json, sleep");
+    println!("                         <N|end|off> (minutes / end of track / off)");
     println!("  -q, --quit                Stop the daemon");
     println!("  -v, --version             Show version info");
     println!("  -h, --help                Show this help message");
@@ -120,6 +127,11 @@ fn main() -> Result<()> {
             let mut d = daemon::Daemon::new()?;
             d.run().await
         });
+    }
+
+    // Quick CLI commands (`ctl`) — instant, no TUI.
+    if args.iter().any(|a| a == "ctl") {
+        return handle_ctl(&args);
     }
 
     // Shell completions generator
@@ -312,6 +324,8 @@ fn main() -> Result<()> {
         init_logging(&log_file("deezer-tui.log"));
         let rt = build_client_runtime()?;
         rt.block_on(async {
+            #[cfg(feature = "discord")]
+            crate::discord::DiscordRpc::init();
             let mut client = client::Client::connect().await?;
             client.run(show_updated).await
         })
@@ -337,6 +351,83 @@ fn main() -> Result<()> {
     }
 }
 
+/// Parse a `ctl vol` argument: `+5` / `-5` adjust by a percentage point
+/// step (default 5), a bare number sets an absolute percentage.
+fn parse_ctl_volume(val_str: &str, current: f32) -> f32 {
+    if let Some(rest) = val_str.strip_prefix('+') {
+        let step: f32 = rest.parse().unwrap_or(5.0) / 100.0;
+        (current + step).clamp(0.0, 1.0)
+    } else if let Some(rest) = val_str.strip_prefix('-') {
+        let step: f32 = rest.parse().unwrap_or(5.0) / 100.0;
+        (current - step).clamp(0.0, 1.0)
+    } else {
+        let pct: f32 = val_str.parse().unwrap_or(50.0);
+        pct.clamp(0.0, 100.0) / 100.0
+    }
+}
+
+/// Handle `deezer-tui ctl <subcommand>`: instant commands that talk to the
+/// daemon over the existing IPC protocol without opening the TUI.
+fn handle_ctl(args: &[String]) -> Result<()> {
+    let pos = args.iter().position(|a| a == "ctl").unwrap();
+    let sub = args.get(pos + 1).map(String::as_str).unwrap_or("");
+
+    match sub {
+        "play-pause" => send_command_to_daemon(Command::TogglePause),
+        "next" => send_command_to_daemon(Command::NextTrack),
+        "prev" => send_command_to_daemon(Command::PrevTrack),
+        "vol" => {
+            let val_str = args.get(pos + 2).map(String::as_str).unwrap_or("");
+            if val_str.starts_with('+') || val_str.starts_with('-') {
+                match fetch_daemon_snapshot() {
+                    Ok(Some(s)) => {
+                        let volume = parse_ctl_volume(val_str, s.volume);
+                        send_command_to_daemon(Command::SetVolume { volume })
+                    }
+                    _ => {
+                        eprintln!("deezer-tui: no daemon running");
+                        return Ok(());
+                    }
+                }
+            } else {
+                let pct: f32 = val_str.parse().unwrap_or(50.0);
+                send_command_to_daemon(Command::SetVolume {
+                    volume: pct.clamp(0.0, 100.0) / 100.0,
+                })
+            }
+        }
+        "status" => {
+            let json = args[pos + 2..].iter().any(|a| a == "--format" || a == "-j");
+            handle_status(json)
+        }
+        "sleep" => {
+            let mode_arg = args.get(pos + 2).map(String::as_str).unwrap_or("");
+            match mode_arg {
+                "" | "off" | "disable" | "none" => {
+                    send_command_to_daemon(Command::SetSleepTimer { mode: None })
+                }
+                "end" => send_command_to_daemon(Command::SetSleepTimer {
+                    mode: Some(SleepTimerMode::EndOfTrack),
+                }),
+                n if let Ok(n) = n.parse::<u64>() => {
+                    let secs = n.saturating_mul(60);
+                    send_command_to_daemon(Command::SetSleepTimer {
+                        mode: Some(SleepTimerMode::Countdown { seconds: secs }),
+                    })
+                }
+                _ => {
+                    eprintln!("Error: ctl sleep expects a minute count, 'end', or 'off'");
+                    std::process::exit(1);
+                }
+            }
+        }
+        _ => {
+            eprintln!("Error: unknown ctl subcommand '{sub}'");
+            std::process::exit(1);
+        }
+    }
+}
+
 /// Build a runtime for the TUI client and one-shot commands.
 /// Needs a real worker thread: the main loop blocks the thread it runs on
 /// inside crossterm's synchronous `event::poll`, which would otherwise starve
@@ -358,28 +449,9 @@ fn build_daemon_runtime() -> Result<tokio::runtime::Runtime> {
 }
 
 /// Fetch a single snapshot from the daemon (if alive).
-fn fetch_daemon_snapshot() -> Result<Option<crate::protocol::DaemonSnapshot>> {
+pub(crate) fn fetch_daemon_snapshot() -> Result<Option<crate::protocol::DaemonSnapshot>> {
     let rt = build_client_runtime()?;
-    rt.block_on(async {
-        use crate::protocol::read_line;
-        match crate::protocol::connect().await {
-            Ok(stream) => {
-                let (read_half, _write_half) = tokio::io::split(stream);
-                let mut reader = tokio::io::BufReader::new(read_half);
-                let snap = tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    read_line::<crate::protocol::ServerMessage, _>(&mut reader),
-                )
-                .await;
-
-                match snap {
-                    Ok(Ok(Some(crate::protocol::ServerMessage::Snapshot(s)))) => Ok(Some(s)),
-                    _ => Ok(None),
-                }
-            }
-            Err(_) => Ok(None),
-        }
-    })
+    rt.block_on(async { Ok(crate::protocol::fetch_snapshot().await) })
 }
 
 fn format_time(secs: u64) -> String {
@@ -557,6 +629,8 @@ fn start_with_daemon(show_updated: bool) -> Result<()> {
     init_logging(&log_file("deezer-tui.log"));
     let rt = build_client_runtime()?;
     rt.block_on(async {
+        #[cfg(feature = "discord")]
+        crate::discord::DiscordRpc::init();
         let mut client = client::Client::connect().await?;
         client.run(show_updated).await
     })
@@ -621,6 +695,8 @@ fn start_with_fork(show_updated: bool) -> Result<()> {
             // Run as client
             let rt = build_client_runtime()?;
             rt.block_on(async {
+                #[cfg(feature = "discord")]
+                crate::discord::DiscordRpc::init();
                 let mut client = client::Client::connect().await?;
                 client.run(show_updated).await
             })
@@ -631,6 +707,15 @@ fn start_with_fork(show_updated: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_ctl_volume_deltas_and_absolute() {
+        assert!((parse_ctl_volume("+5", 0.8) - 0.85).abs() < 1e-6);
+        assert!((parse_ctl_volume("-5", 0.8) - 0.75).abs() < 1e-6);
+        assert!((parse_ctl_volume("50", 0.8) - 0.5).abs() < 1e-6);
+        assert_eq!(parse_ctl_volume("", 0.8), 0.5);
+        assert_eq!(parse_ctl_volume("+95", 0.8), 1.0);
+    }
 
     #[test]
     fn test_format_time() {

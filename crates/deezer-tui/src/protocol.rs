@@ -14,6 +14,7 @@ use deezer_core::offline::OfflineTrack;
 use deezer_core::player::eq::EqSettings;
 use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
+use deezer_core::SleepTimerMode;
 
 /// Playback audio settings edited from the Audio popup (persisted in config).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -269,6 +270,8 @@ pub enum Command {
     GetLyrics { track_id: String },
     /// Toggle the audio visualizer on/off. When off, no FFT is computed.
     ToggleVisualizer,
+    /// Configure the sleep timer (`None` disables it).
+    SetSleepTimer { mode: Option<SleepTimerMode> },
     /// Graceful shutdown — daemon exits.
     Shutdown,
 }
@@ -654,6 +657,10 @@ pub struct DaemonSnapshot {
     #[serde(default)]
     pub fft_magnitudes: Vec<f32>,
 
+    // Sleep timer
+    #[serde(default)]
+    pub sleep_timer_remaining_secs: Option<u64>,
+
     // UI hints
     #[serde(default)]
     pub status_msg: Option<String>,
@@ -740,6 +747,7 @@ impl Default for DaemonSnapshot {
             login_loading: false,
             user_name: None,
             is_offline: false,
+            sleep_timer_remaining_secs: None,
             lyrics: None,
             visualizer_enabled: false,
             fft_magnitudes: Vec::new(),
@@ -992,6 +1000,27 @@ where
     json.push('\n');
     stream.write_all(json.as_bytes()).await?;
     stream.flush().await
+}
+
+/// Fetch a single snapshot from the daemon (if alive).
+/// Returns `None` when no daemon is reachable.
+pub async fn fetch_snapshot() -> Option<DaemonSnapshot> {
+    match connect().await {
+        Ok(stream) => {
+            let (read_half, _write_half) = tokio::io::split(stream);
+            let mut reader = BufReader::new(read_half);
+            let snap = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                read_line::<ServerMessage, _>(&mut reader),
+            )
+            .await;
+            match snap {
+                Ok(Ok(Some(ServerMessage::Snapshot(s)))) => Some(s),
+                _ => None,
+            }
+        }
+        Err(_) => None,
+    }
 }
 
 /// Read a line-delimited JSON message from a buffered reader.

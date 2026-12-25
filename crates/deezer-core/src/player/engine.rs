@@ -835,6 +835,14 @@ impl PlayerEngine {
         Ok(())
     }
 
+    /// Ramp the currently playing track's gain to zero over `secs` seconds,
+    /// for a sleep-timer fade-out. Uses the same sample-accurate ramp as
+    /// crossfades, so it stays click-free and works while paused.
+    pub fn start_sleep_fade(&mut self, secs: f32) {
+        let ramp = secs.clamp(0.1, 10.0);
+        self.active_fade.ramp_to(0.0, ramp, self.active_sample_rate);
+    }
+
     /// Why the current track's download gave up (network lost beyond the
     /// resume attempts), so the track ended early. Returned once.
     pub fn take_stream_error(&mut self) -> Option<String> {

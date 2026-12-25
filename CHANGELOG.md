@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Quick CLI commands (`ctl`): `play-pause`, `next`, `prev`, `vol +5|-5|50`, `status --format json` and `sleep <minutes|end|off>` work without opening the TUI
+- Sleep timer: stop playback after a countdown or at the end of the current track, with a 10-second fade-out; remaining time shows in the player bar
+- Discord Rich Presence (optional, `--features discord`, client ID via `DEEZER_DISCORD_CLIENT_ID`): title, artist, album, cover art and sleep-timer countdown
 - Windows: media keys, the volume overlay and the "now playing" panel control playback
 - Favorites added on another device (web player or mobile app) now appear in the TUI automatically; `R` forces an immediate refresh of the current favorites list
 - Albums, artists, playlists and genres already visited open instantly from a local cache (5-minute TTL, persisted across restarts)

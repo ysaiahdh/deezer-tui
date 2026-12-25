@@ -194,6 +194,7 @@ impl ViewState {
             login_loading,
             user_name,
             is_offline,
+            sleep_timer_remaining_secs,
         );
         let radios_changed =
             self.radios != snap.radios || self.radios_loading != snap.radios_loading;
@@ -362,6 +363,7 @@ impl ViewState {
         self.login_loading = snap.login_loading;
         self.user_name = snap.user_name;
         self.is_offline = snap.is_offline;
+        self.sleep_timer_remaining_secs = snap.sleep_timer_remaining_secs;
 
         // Update playlists and sync into popup if playlist picker is loading
         if !snap.playlists.is_empty() {

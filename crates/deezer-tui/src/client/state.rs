@@ -104,6 +104,10 @@ pub struct ViewState {
     pub user_name: Option<String>,
     pub is_offline: bool,
 
+    // Sleep timer
+    /// Seconds left before the sleep timer stops playback (`None` = inactive).
+    pub sleep_timer_remaining_secs: Option<u64>,
+
     // Lyrics & visualizer (local client state)
     /// Parsed lyrics for the current track.
     pub lyrics_data: Option<deezer_core::player::lyrics::Lyrics>,
@@ -366,6 +370,7 @@ impl ViewState {
             user_name: snap.user_name.clone(),
             is_offline: snap.is_offline,
             lyrics_data: snap.lyrics.clone(),
+            sleep_timer_remaining_secs: snap.sleep_timer_remaining_secs,
             visualizer_active: snap.visualizer_enabled,
             fft_magnitudes: Arc::new(snap.fft_magnitudes.clone()),
             vim_keys: config.vim_keys,
