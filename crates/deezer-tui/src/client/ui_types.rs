@@ -818,6 +818,10 @@ pub enum Overlay {
         download_url: String,
         selected: usize,
     },
+    /// Synchronized lyrics view (LRC). `selected` is the focused line.
+    Lyrics { selected: usize },
+    /// Full-screen audio visualizer (FFT).
+    Visualizer,
     /// Update in progress (downloading/installing).
     Updating {
         version: String,
@@ -890,6 +894,10 @@ pub enum ClickTarget {
     TransparencyToggle,
     /// Yes / no button of the delete-playlist confirmation.
     ConfirmChoice(bool),
+    /// Player bar transport buttons.
+    PlayPause,
+    NextTrack,
+    PrevTrack,
 }
 
 /// Which list the rows recorded by the draw pass belong to — a click selects
@@ -903,6 +911,8 @@ pub enum RowsKind {
     GenreDetail,
     PlaylistDetail,
     WaitingList,
+    /// Track list of the lyrics view.
+    Lyrics,
     /// Track list of the offline album/playlist detail modal.
     OfflineDetail,
     /// Option list of the open modal (menus, pickers, settings).

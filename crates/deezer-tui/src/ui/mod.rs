@@ -7,11 +7,13 @@ pub mod explore;
 pub mod favorites;
 pub mod genre_detail;
 pub mod login;
+pub mod lyrics;
 pub mod moods;
 pub mod player;
 pub mod popup;
 pub mod radio;
 pub mod search;
+pub mod visualizer;
 
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
@@ -34,6 +36,9 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) -> bool {
         Screen::Login => login::draw(frame, view),
         Screen::Main => draw_main(frame, view),
     }
+    // Toasts are drawn last so they are visible above any modal/popup, and
+    // never register click areas or steal keyboard focus.
+    popup::draw_toast_overlay(frame, view);
     common::pulse_drawn()
 }
 

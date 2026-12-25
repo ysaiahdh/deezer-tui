@@ -415,10 +415,52 @@ impl Client {
             // Open artist detail page
             KeyCode::Char('t') => self.open_artist_detail(),
 
+            // Toggle mini-player mode
+            KeyCode::Char('z') if !self.view.is_text_input_active() => {
+                self.view.mini_player = !self.view.mini_player;
+                KeyAction::Continue
+            }
+
+            // Navigation history back (Alt+Left)
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => {
+                if let Some(prev) = self.view.nav_back.pop() {
+                    let cur = self.view.snapshot_nav();
+                    self.view.nav_forward.push(cur);
+                    self.view.restore_nav(prev);
+                }
+                KeyAction::Continue
+            }
+
+            // Navigation history forward (Alt+Right)
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => {
+                if let Some(next) = self.view.nav_forward.pop() {
+                    let cur = self.view.snapshot_nav();
+                    self.view.nav_back.push(cur);
+                    self.view.restore_nav(next);
+                }
+                KeyAction::Continue
+            }
+
             // Open waiting list
             KeyCode::Char('w') => {
                 self.view.push_overlay(Overlay::WaitingList { selected: 0 });
                 KeyAction::Continue
+            }
+
+            // Open synchronized lyrics view (LRC)
+            KeyCode::Char('y') if !self.view.is_text_input_active() => {
+                if matches!(self.view.overlay, Some(Overlay::Lyrics { .. })) {
+                    self.view.pop_overlay();
+                } else {
+                    self.view.push_overlay(Overlay::Lyrics { selected: 0 });
+                }
+                KeyAction::Continue
+            }
+
+            // Toggle visualizer (FFT)
+            KeyCode::Char('v') if !self.view.is_text_input_active() => {
+                let cmd = Command::ToggleVisualizer;
+                return KeyAction::SendCommand(cmd);
             }
 
             // Category navigation (h/l or left/right)

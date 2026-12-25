@@ -11,10 +11,32 @@ impl Client {
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent) -> KeyAction {
         let (col, row) = (mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.handle_left_click(col, row),
-            MouseEventKind::Down(MouseButton::Right) => self.handle_right_click(col, row),
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.view.progress_dragging = false;
+                self.handle_left_click(col, row)
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                self.view.progress_dragging = false;
+                self.handle_right_click(col, row)
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.view.progress_dragging => {
+                self.seek_progress_at(col)
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.view.progress_dragging = false;
+                KeyAction::Continue
+            }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let up = mouse.kind == MouseEventKind::ScrollUp;
+                if matches!(
+                    self.view.click.borrow().hit(col, row),
+                    Some(ClickTarget::VolumeBar)
+                ) {
+                    let delta = if up { 0.05 } else { -0.05 };
+                    return KeyAction::SendCommand(Command::SetVolume {
+                        volume: (self.view.volume + delta).clamp(0.0, 1.0),
+                    });
+                }
                 if self.scroll_detail_left_panel(col, row, up) {
                     return KeyAction::Continue;
                 }
@@ -73,6 +95,11 @@ impl Client {
         }
 
         if let Some(target) = target {
+            if let ClickTarget::ProgressBar(rect) = target {
+                self.view.progress_dragging = true;
+                self.view.progress_bar_rect.set(Some(rect));
+                return self.seek_progress_at(col);
+            }
             return self.activate_click_target(target);
         }
 
@@ -91,6 +118,23 @@ impl Client {
         // Double click: select, then act on the row as Enter would.
         let action = self.handle_key(KeyEvent::from(KeyCode::Enter));
         with_selection(select, action)
+    }
+
+    /// Map a click/drag column on the progress bar to an absolute seek.
+    fn seek_progress_at(&mut self, col: u16) -> KeyAction {
+        let Some(rect) = self.view.progress_bar_rect.get() else {
+            return KeyAction::Continue;
+        };
+        let Some(ref track) = self.view.current_track else {
+            return KeyAction::Continue;
+        };
+        let duration = track.duration_secs();
+        if duration == 0 {
+            return KeyAction::Continue;
+        }
+        let ratio = (col.saturating_sub(rect.x) as f64 / rect.width.max(1) as f64).clamp(0.0, 1.0);
+        let secs = (ratio * duration as f64) as u64;
+        KeyAction::SendCommand(Command::SeekAbsolute { secs })
     }
 
     /// Right click opens the context menu of whatever sits under the cursor: the

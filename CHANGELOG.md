@@ -11,7 +11,14 @@ All notable changes to this project will be documented in this file.
 - The next track is prepared before the current one ends for an almost seamless transition
 - Micro network drops during playback recover automatically with increasing backoff; recent search queries are remembered across restarts
 - `r` reloads the open album, artist, playlist or genre from Deezer; `F5` clears cached responses and refreshes the current view
-
+- Crossfade between tracks adjustable from 0 to 12 s (0 s keeps gapless playback)
+- Volume normalization can be enabled in Settings → Audio
+- New Audio settings: playback speed, mono mode, left/right balance, crossfade and output device
+- Output device can be switched live without restarting the daemon; `r` refreshes the device list
+- Equalizer: new Casque preset, custom curves saved in settings and imported/exported as JSON from the editor
+- `e` now bypasses the equalizer instantly; `E` opens the equalizer editor
+- Synchronized lyrics (LRC): press `y` to view timed lyrics, `Enter` on a line seeks to it
+- Audio visualizer: press `v` to toggle real-time FFT spectrum display; zero CPU when closed
 ## [1.21.0] - 2026-10-22
 
 ### Changed

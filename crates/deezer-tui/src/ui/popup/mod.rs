@@ -1,3 +1,4 @@
+mod audio;
 mod command_palette;
 mod details;
 mod dialogs;
@@ -7,7 +8,10 @@ mod menu;
 mod playlists;
 mod settings;
 
+use super::lyrics::draw_lyrics;
+use super::visualizer::draw_visualizer;
 use crate::client::CommandPalette;
+use audio::draw_audio;
 use command_palette::draw_command_palette;
 use details::{draw_offline_detail, draw_playlist_detail, draw_waiting_list};
 use dialogs::{
@@ -33,11 +37,6 @@ pub use help::RELEASE_NOTES_HEIGHT;
 
 /// Draw the popup overlay if one is active.
 pub fn draw(frame: &mut Frame, view: &mut ViewState) {
-    // Draw toast notification (takes priority display but doesn't block popup)
-    if let Some(ref toast) = view.toast {
-        draw_toast(frame, &toast.message, toast.is_error);
-    }
-
     // Overlays that render as background content (a sub-page: detail views,
     // waiting list) dim themselves once something is drawn on top, in the popup
     // section below. Everything else — returning modals (Settings, …) or a
@@ -100,6 +99,14 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
             draw_equalizer(frame, view, *column);
             return;
         }
+        Some(Overlay::Audio { selected }) => {
+            draw_audio(frame, view, *selected);
+            return;
+        }
+        Some(Overlay::EqSaveName { input, cursor }) => {
+            draw_text_input_modal(frame, view, t().eq_save_prompt, input, *cursor);
+            return;
+        }
         Some(Overlay::UpdateAvailable {
             version,
             download_url: _,
@@ -117,9 +124,7 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
         }
         Some(Overlay::AlbumDetail { .. })
         | Some(Overlay::ArtistDetail)
-        | Some(Overlay::GenreDetail { .. })
-        | Some(Overlay::Audio { .. })
-        | Some(Overlay::EqSaveName { .. }) => {
+        | Some(Overlay::GenreDetail { .. }) => {
             // Detail views are rendered in the main content area
             // Don't return — let the popup (context menu) render on top if open
         }
@@ -153,6 +158,21 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
                 draw_backdrop(frame, protect);
             }
             draw_waiting_list(frame, view, sel);
+            // Don't return — let the popup (context menu) render on top if open
+        }
+        Some(Overlay::Lyrics { selected }) => {
+            // Dim the background behind the lyrics view.
+            if view.popup.is_none() {
+                draw_backdrop(frame, protect);
+            }
+            draw_lyrics(frame, view, *selected);
+            // Don't return — let the popup (context menu) render on top if open
+        }
+        Some(Overlay::Visualizer) => {
+            if view.popup.is_none() {
+                draw_backdrop(frame, protect);
+            }
+            draw_visualizer(frame, view);
             // Don't return — let the popup (context menu) render on top if open
         }
         Some(Overlay::OfflineDetail {
@@ -287,34 +307,45 @@ fn draw_backdrop(frame: &mut Frame, protect: Option<Rect>) {
     }
 }
 
-/// Draw a temporary toast notification at the bottom center of the screen.
+/// Draw the active toast notification in the bottom-right corner, above the
+/// player bar. Purely visual: it never captures clicks or keyboard focus.
+pub(super) fn draw_toast_overlay(frame: &mut Frame, view: &ViewState) {
+    let Some(ref toast) = view.toast else {
+        return;
+    };
+    draw_toast(frame, &toast.message, toast.is_error);
+}
+
+/// Draw a temporary toast notification in a corner of the screen.
 fn draw_toast(frame: &mut Frame, message: &str, is_error: bool) {
     let area = frame.area();
-    let width = (message.len() as u16 + 6).min(area.width.saturating_sub(4));
-    let height = 3;
-    let x = area.x + (area.width.saturating_sub(width)) / 2;
-    let y = area.y + area.height.saturating_sub(height + 5); // Above the player bar
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let msg_chars = message.chars().count() as u16;
+    let width = (msg_chars + 4).min(area.width);
+    if width == 0 {
+        return;
+    }
+    let height = 1;
+    let x = area.x + area.width.saturating_sub(width).saturating_sub(1);
+    // Keep the toast above the 4-row player bar, but stay inside tiny terminals.
+    let above_bar = area.height.saturating_sub(super::PLAYER_BAR_HEIGHT + 1);
+    let y = area.y + above_bar.min(area.height.saturating_sub(height));
 
     let toast_area = Rect::new(x, y, width, height);
     frame.render_widget(Clear, toast_area);
 
-    let border_color = if is_error {
-        Color::Red
+    let (marker, color) = if is_error {
+        (" ! ", Color::Red)
     } else {
-        Theme::success()
+        (" ✓ ", Theme::success())
     };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_color))
-        .style(Style::default().bg(Theme::surface()));
-
-    let inner = block.inner(toast_area);
-    frame.render_widget(block, toast_area);
-
-    let text = Paragraph::new(message)
-        .style(Theme::text())
-        .alignment(Alignment::Center);
-    frame.render_widget(text, inner);
+    let text = format!("{marker}{message}");
+    let max_chars = width.saturating_sub(1) as usize;
+    let text: String = text.chars().take(max_chars).collect();
+    let style = Style::default().bg(Theme::surface()).fg(color);
+    frame.render_widget(Paragraph::new(text).style(style), toast_area);
 }
 
 /// Area available to modals: the screen minus the bottom player bar. Keeping
@@ -329,7 +360,7 @@ fn modal_area(area: Rect) -> Rect {
 }
 
 /// Create a centered rectangle with a given percentage width and fixed height.
-fn centered_rect(percent_x: u16, height: u16, area: Rect) -> Rect {
+pub(super) fn centered_rect(percent_x: u16, height: u16, area: Rect) -> Rect {
     let area = modal_area(area);
     let popup_width = area.width * percent_x / 100;
     let popup_height = height.min(area.height.saturating_sub(2));

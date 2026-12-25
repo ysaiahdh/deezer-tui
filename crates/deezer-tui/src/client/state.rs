@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 /// View state used by UI rendering functions.
@@ -102,6 +104,15 @@ pub struct ViewState {
     pub user_name: Option<String>,
     pub is_offline: bool,
 
+    // Lyrics & visualizer (local client state)
+    /// Parsed lyrics for the current track.
+    pub lyrics_data: Option<deezer_core::player::lyrics::Lyrics>,
+    /// Index of the currently displayed lyrics line.
+    /// Whether the visualizer FFT computation is active.
+    pub visualizer_active: bool,
+    /// Latest FFT magnitude buffer (shared from the engine).
+    pub fft_magnitudes: Arc<Vec<f32>>,
+
     // Local client state — Offline tab
     /// Fuzzy filter applied to the Offline tab (all three categories).
     pub offline_filter_input: String,
@@ -136,6 +147,10 @@ pub struct ViewState {
     pub nav_forward: Vec<NavSnapshot>,
     /// Compact mini-player mode (`z` or `--mini`).
     pub mini_player: bool,
+    /// True while the left mouse button is held on the progress bar.
+    pub progress_dragging: bool,
+    /// Last drawn progress bar rect, used by mouse drag seeking.
+    pub progress_bar_rect: Cell<Option<Rect>>,
 
     // Cover art image (client-side only)
     pub cover_image: Option<StatefulProtocol>,
@@ -317,6 +332,9 @@ impl ViewState {
             login_loading: snap.login_loading,
             user_name: snap.user_name.clone(),
             is_offline: snap.is_offline,
+            lyrics_data: snap.lyrics.clone(),
+            visualizer_active: snap.visualizer_enabled,
+            fft_magnitudes: Arc::new(snap.fft_magnitudes.clone()),
             vim_keys: config.vim_keys,
 
             offline_filter_input: String::new(),
@@ -344,7 +362,9 @@ impl ViewState {
             prev_theme: None,
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
-            mini_player: false,
+            mini_player: std::env::args().any(|a| a == "--mini"),
+            progress_dragging: false,
+            progress_bar_rect: Cell::new(None),
             cover_image: None,
             cover_image_url: String::new(),
             cover_image_area: None,
@@ -601,6 +621,7 @@ impl ViewState {
         click.targets.clear();
         click.rows = None;
         click.modal = None;
+        self.progress_bar_rect.set(None);
     }
 
     /// Record the outline of a modal being drawn: clicks outside it close it.

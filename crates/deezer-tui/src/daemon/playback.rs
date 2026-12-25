@@ -756,6 +756,23 @@ impl Daemon {
         self.maybe_prefetch_next();
         self.maybe_queue_gapless();
 
+        // FFT visualizer: compute magnitudes periodically only when enabled.
+        // When disabled, no samples are extracted and CPU stays at zero.
+        if self.visualizer_enabled {
+            let playing = self
+                .player_state
+                .lock()
+                .ok()
+                .is_some_and(|s| s.status == PlaybackStatus::Playing);
+            if playing {
+                if let Some(engine) = self.engine.as_mut() {
+                    if let Some(mags) = engine.fft_magnitudes(64) {
+                        self.fft_magnitudes = mags;
+                    }
+                }
+            }
+        }
+
         // A streamed track that lost its connection ends early: report it, and
         // finish it from the downloaded copy if there is one.
         let stream_err = self

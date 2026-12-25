@@ -12,6 +12,7 @@ use deezer_core::api::models::{
 };
 use deezer_core::offline::OfflineTrack;
 use deezer_core::player::eq::EqSettings;
+use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
 
 /// Playback audio settings edited from the Audio popup (persisted in config).
@@ -178,6 +179,10 @@ pub enum Command {
     PlayFromQueue { index: usize },
     /// Remove a track from the queue by index.
     RemoveFromQueue { index: usize },
+    /// Move a track in the queue from `from` index to `to` index.
+    MoveQueueItem { from: usize, to: usize },
+    /// Save the current queue as a new playlist.
+    SaveQueueAsPlaylist { title: String },
     /// Load album detail (tracks, metadata).
     GetAlbumDetail { album_id: String },
     /// Play a track from the album detail view.
@@ -260,6 +265,10 @@ pub enum Command {
     /// Switch the audio output device (`None` = system default) without
     /// restarting the daemon; persisted to config.
     SetOutputDevice { device: Option<String> },
+    /// Fetch synchronized lyrics for a track (LRC).
+    GetLyrics { track_id: String },
+    /// Toggle the audio visualizer on/off. When off, no FFT is computed.
+    ToggleVisualizer,
     /// Graceful shutdown — daemon exits.
     Shutdown,
 }
@@ -636,6 +645,15 @@ pub struct DaemonSnapshot {
     #[serde(default)]
     pub nav_overlay_stack: Vec<NavOverlay>,
 
+    // Lyrics & visualizer
+    #[serde(default)]
+    pub lyrics: Option<Lyrics>,
+    #[serde(default)]
+    pub visualizer_enabled: bool,
+    /// FFT magnitude spectrum (32 bins) for the visualizer, updated when audio plays.
+    #[serde(default)]
+    pub fft_magnitudes: Vec<f32>,
+
     // UI hints
     #[serde(default)]
     pub status_msg: Option<String>,
@@ -722,6 +740,9 @@ impl Default for DaemonSnapshot {
             login_loading: false,
             user_name: None,
             is_offline: false,
+            lyrics: None,
+            visualizer_enabled: false,
+            fft_magnitudes: Vec::new(),
         }
     }
 }

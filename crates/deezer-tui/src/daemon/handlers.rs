@@ -500,6 +500,43 @@ impl Daemon {
                     }
                 }
             }
+            Command::MoveQueueItem { from, to } => {
+                if let Ok(mut state) = self.player_state.lock() {
+                    let len = state.queue.len();
+                    if from < len && to < len && from != to {
+                        let item = state.queue.remove(from);
+                        state.queue.insert(to, item);
+                        if state.queue_index == from {
+                            state.queue_index = to;
+                        } else if from < state.queue_index && to >= state.queue_index {
+                            state.queue_index -= 1;
+                        } else if from > state.queue_index && to <= state.queue_index {
+                            state.queue_index += 1;
+                        }
+                    }
+                }
+            }
+            Command::SaveQueueAsPlaylist { title } => {
+                let track_ids: Vec<String> = self
+                    .player_state
+                    .lock()
+                    .map(|s| s.queue.iter().map(|t| t.track_id.clone()).collect())
+                    .unwrap_or_default();
+                if !track_ids.is_empty() {
+                    let client = Arc::clone(&self.client);
+                    let tx = self.async_tx.clone();
+                    tokio::spawn(async move {
+                        let guard = client.lock().await;
+                        if let Ok(playlist_id) = guard.create_playlist(&title).await {
+                            let ids: Vec<&str> = track_ids.iter().map(String::as_str).collect();
+                            let result = guard.add_to_playlist(&playlist_id, &ids).await;
+                            let _ = tx.send(AsyncResult::FavoriteError(
+                                result.err().map(|e| e.to_string()).unwrap_or_default(),
+                            ));
+                        }
+                    });
+                }
+            }
             Command::StartMix { track_id } => {
                 self.start_mix(track_id);
             }
@@ -747,6 +784,30 @@ impl Daemon {
                 self.nav_overlay = None;
                 self.nav_overlay_stack.clear();
             }
+            Command::GetLyrics { track_id } => {
+                // Fetch lyrics for the currently playing track (or the given id
+                // if it matches). Uses cached metadata from player_state.
+                let track = self
+                    .player_state
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.current_track.clone());
+                match track {
+                    Some(t) if t.track_id == track_id => {
+                        self.fetch_lyrics_for(&t);
+                    }
+                    _ => {
+                        // No matching playing track — report unavailable.
+                        let tx = self.async_tx.clone();
+                        tokio::spawn(async move {
+                            let _ = tx.send(AsyncResult::LyricsUnavailable);
+                        });
+                    }
+                }
+            }
+            Command::ToggleVisualizer => {
+                self.visualizer_enabled = !self.visualizer_enabled;
+            }
             Command::Shutdown => {
                 // Handled in the main loop
             }
@@ -849,6 +910,9 @@ impl Daemon {
             login_loading: self.login_loading,
             user_name: self.user_name.clone(),
             is_offline: self.is_offline,
+            lyrics: self.lyrics.clone(),
+            visualizer_enabled: self.visualizer_enabled,
+            fft_magnitudes: self.fft_magnitudes.clone(),
         }
     }
 

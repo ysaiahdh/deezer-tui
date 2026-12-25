@@ -652,6 +652,8 @@ impl Daemon {
                                 info!(gen = generation, track_id = %track.track_id, "process_async: play_decoded OK");
                                 self.consecutive_skip_count = 0;
                                 self.status_msg = None;
+                                // Auto-fetch lyrics for the playing track.
+                                self.fetch_lyrics_for(&track);
                             }
                             Err(e) => {
                                 warn!(gen = generation, track_id = %track.track_id, err = %e, "process_async: play_decoded FAILED");
@@ -681,6 +683,18 @@ impl Daemon {
                             debug!(track_id = %track_id, err = %err, "process_async: prefetch failed");
                         }
                     }
+                }
+                AsyncResult::LyricsLoaded(lrc) => {
+                    let parsed = deezer_core::player::lyrics::parse_lrc(&lrc);
+                    self.status_msg = Some(t().fmt_loaded(parsed.tracks.len()));
+                    self.lyrics = Some(parsed);
+                }
+                AsyncResult::LyricsUnavailable => {
+                    self.lyrics = None;
+                    self.status_msg = Some(t().no_album_info.into());
+                }
+                AsyncResult::LyricsError(err) => {
+                    self.status_msg = Some(t().fmt_error(t().status_track_error, &err));
                 }
                 AsyncResult::TrackFetchError { err, generation } => {
                     // Ignore stale errors from a previous track request

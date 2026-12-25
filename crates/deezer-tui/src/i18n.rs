@@ -371,6 +371,15 @@ pub struct Strings {
     pub offline_indicator: &'static str,
     pub no_internet: &'static str,
 
+    // --- Lyrics & Visualizer ---
+    pub lyrics_view_title: &'static str,
+    pub lyrics_no_lyrics: &'static str,
+    pub lyrics_seeking_hint: &'static str,
+    pub visualizer_title: &'static str,
+    pub visualizer_enabled_hint: &'static str,
+    pub visualizer_disabled_hint: &'static str,
+    pub visualizer_no_data: &'static str,
+
     // --- Toasts / status ---
     pub link_copied: &'static str,
     pub no_album_info: &'static str,
@@ -1048,6 +1057,14 @@ static EN: Strings = Strings {
     detach_message:
         "deezer-tui: music continues in background. Run \"deezer-tui\" to restore the player.",
 
+    lyrics_view_title: " synchronized lyrics ",
+    lyrics_no_lyrics: "No lyrics available for this track",
+    lyrics_seeking_hint: "Press Enter on a line to seek to it",
+    visualizer_title: " audio visualizer ",
+    visualizer_enabled_hint: "Visualizer on — press Esc to close",
+    visualizer_disabled_hint: "Visualizer off — press V to enable",
+    visualizer_no_data: "No audio data for visualization",
+
     status_fetching_key: "Fetching decryption key...",
     status_loading_mix: "Loading mix...",
     status_loading_album: "Loading album...",
@@ -1442,6 +1459,14 @@ static FR: Strings = Strings {
     no_album_info: "Aucune info d'album disponible",
     daemon_disconnected: "Démon déconnecté",
     detach_message: "deezer-tui : la musique continue en arrière-plan. Lancez \"deezer-tui\" pour restaurer le lecteur.",
+
+    lyrics_view_title: " paroles synchronisées ",
+    lyrics_no_lyrics: "Aucune paroles disponible pour ce titre",
+    lyrics_seeking_hint: "Appuyez sur Entrée sur une ligne pour seek",
+    visualizer_title: " visualiseur audio ",
+    visualizer_enabled_hint: "Visualiseur activé — appuyez sur Échap pour fermer",
+    visualizer_disabled_hint: "Visualiseur désactivé — appuyez sur V pour activer",
+    visualizer_no_data: "Aucune donnée audio pour la visualisation",
 
     status_fetching_key: "Récupération de la clé de déchiffrement...",
     status_loading_mix: "Chargement du mix...",
@@ -1838,6 +1863,14 @@ static ES: Strings = Strings {
     daemon_disconnected: "Demonio desconectado",
     detach_message: "deezer-tui: la música sigue en segundo plano. Ejecuta \"deezer-tui\" para restaurar el reproductor.",
 
+    lyrics_view_title: " Letras sincronizadas ",
+    lyrics_no_lyrics: "No hay letras disponibles para esta canción",
+    lyrics_seeking_hint: "Presiona Enter en una línea para seek",
+    visualizer_title: " visualizador de audio ",
+    visualizer_enabled_hint: "Visualizador activado — presiona Esc para cerrar",
+    visualizer_disabled_hint: "Visualizador desactivado — presiona V para activar",
+    visualizer_no_data: "No hay datos de audio para la visualización",
+
     status_fetching_key: "Obteniendo clave de descifrado...",
     status_loading_mix: "Cargando mix...",
     status_loading_album: "Cargando álbum...",
@@ -2233,6 +2266,14 @@ static PT: Strings = Strings {
     daemon_disconnected: "Daemon desconectado",
     detach_message: "deezer-tui: a música continua em segundo plano. Execute \"deezer-tui\" para restaurar o player.",
 
+    lyrics_view_title: " Letras sincronizadas ",
+    lyrics_no_lyrics: "Não há letras disponíveis para esta música",
+    lyrics_seeking_hint: "Pressione Enter em uma linha para seek",
+    visualizer_title: " visualizador de áudio ",
+    visualizer_enabled_hint: "Visualizador ativado — pressione Esc para fechar",
+    visualizer_disabled_hint: "Visualizador desativado — pressione V para ativar",
+    visualizer_no_data: "Não há dados de áudio para visualização",
+
     status_fetching_key: "Obtendo chave de descriptografia...",
     status_loading_mix: "Carregando mix...",
     status_loading_album: "Carregando álbum...",
@@ -2627,6 +2668,14 @@ static DE: Strings = Strings {
     no_album_info: "Keine Album-Info verfügbar",
     daemon_disconnected: "Daemon getrennt",
     detach_message: "deezer-tui: Musik läuft im Hintergrund weiter. Starte \"deezer-tui\" um den Player wiederherzustellen.",
+
+    lyrics_view_title: " Synchronisierte Liedtexte ",
+    lyrics_no_lyrics: "Keine Liedtexte für diesen Titel verfügbar",
+    lyrics_seeking_hint: "Drücken Sie Enter auf einer Zeile, um zu seeken",
+    visualizer_title: " Audio-Visualizer ",
+    visualizer_enabled_hint: "Visualizer aktiviert — drücken Sie Esc zum Schließen",
+    visualizer_disabled_hint: "Visualizer deaktiviert — drücken Sie V zum Aktivieren",
+    visualizer_no_data: "Keine Audiodaten für die Visualisierung",
 
     status_fetching_key: "Entschlüsselungsschlüssel wird abgerufen...",
     status_loading_mix: "Mix wird geladen...",

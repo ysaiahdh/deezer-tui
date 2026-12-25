@@ -129,8 +129,10 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
         )
         .ratio(ratio)
         .label(time_label);
-    frame.render_widget(progress, progress_chunks[0]);
-    view.record_click(progress_chunks[0], ClickTarget::CurrentTrack);
+    let progress_rect = progress_chunks[0];
+    view.progress_bar_rect.set(Some(progress_rect));
+    frame.render_widget(progress, progress_rect);
+    view.record_click(progress_rect, ClickTarget::ProgressBar(progress_rect));
 
     let vol_line = Line::from(vec![
         Span::raw(" "),
@@ -141,6 +143,7 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
         Paragraph::new(vol_line).alignment(Alignment::Right),
         progress_chunks[1],
     );
+    view.record_click(progress_chunks[1], ClickTarget::VolumeBar);
 
     // Controls line + Flow button (right)
     let shuffle_style = if view.shuffle {
@@ -170,7 +173,18 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
     // have no bg.
     let key = Theme::shortcut_key();
     let dim = Theme::dim();
+    let play_glyph = if view.status == PlaybackStatus::Playing {
+        "‖"
+    } else {
+        "▶"
+    };
     let controls_left = Line::from(vec![
+        Span::styled("  ", dim),
+        Span::styled("◀◀", key),
+        Span::styled(" ", dim),
+        Span::styled(play_glyph, key),
+        Span::styled(" ", dim),
+        Span::styled("▶▶", key),
         Span::styled("  ", dim),
         Span::styled("?", key),
         Span::styled(" ", dim),
@@ -215,6 +229,20 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(flow_width)])
         .split(chunks[2]);
     frame.render_widget(Paragraph::new(controls_left), ctrl_chunks[0]);
+    // Transport button hit areas, matching the spans drawn above:
+    // "  ◀◀ ▶ ▶▶" starts at offset 2 in ctrl_chunks[0].
+    let ctrl_area = ctrl_chunks[0];
+    let btn = |offset: u16, width: u16| Rect {
+        x: ctrl_area.x + offset,
+        y: ctrl_area.y,
+        width: width.min(ctrl_area.width.saturating_sub(offset)),
+        height: 1,
+    };
+    if ctrl_area.width > 2 {
+        view.record_click(btn(2, 2), ClickTarget::PrevTrack);
+        view.record_click(btn(5, 1), ClickTarget::PlayPause);
+        view.record_click(btn(7, 2), ClickTarget::NextTrack);
+    }
     frame.render_widget(
         Paragraph::new(controls_right).alignment(Alignment::Right),
         ctrl_chunks[1],

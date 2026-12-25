@@ -827,6 +827,10 @@ impl Client {
                 Some(Overlay::WaitingList { selected }) => selected,
                 _ => return None,
             },
+            RowsKind::Lyrics => match view.overlay {
+                Some(Overlay::Lyrics { selected }) => selected,
+                _ => return None,
+            },
             RowsKind::OfflineDetail => match view.overlay {
                 Some(Overlay::OfflineDetail { selected, .. }) => selected,
                 _ => return None,
@@ -895,9 +899,9 @@ impl Client {
             }
             ClickTarget::ShuffleFavorites => KeyAction::SendCommand(Command::ShuffleFavorites),
             // Player bar: right click only.
-            ClickTarget::CurrentTrack => KeyAction::Continue,
-            // Player bar controls added with the progress/volume click targets.
-            ClickTarget::ProgressBar(_) | ClickTarget::VolumeBar => KeyAction::Continue,
+            ClickTarget::CurrentTrack | ClickTarget::ProgressBar(_) | ClickTarget::VolumeBar => {
+                KeyAction::Continue
+            }
             ClickTarget::Back => self.handle_key(KeyEvent::from(KeyCode::Esc)),
             // Focus the left column, as `h` does — only when it has something to
             // scroll, otherwise focus there means nothing.
@@ -938,6 +942,9 @@ impl Client {
             ClickTarget::ConfirmChoice(yes) => {
                 self.handle_key(KeyEvent::from(KeyCode::Char(if yes { 'y' } else { 'n' })))
             }
+            ClickTarget::PlayPause => KeyAction::SendCommand(Command::TogglePause),
+            ClickTarget::NextTrack => KeyAction::SendCommand(Command::NextTrack),
+            ClickTarget::PrevTrack => KeyAction::SendCommand(Command::PrevTrack),
         }
     }
 
@@ -1001,6 +1008,12 @@ impl Client {
             }
             RowsKind::WaitingList => {
                 if let Some(Overlay::WaitingList { selected }) = self.view.overlay.as_mut() {
+                    *selected = index;
+                }
+                None
+            }
+            RowsKind::Lyrics => {
+                if let Some(Overlay::Lyrics { selected }) = self.view.overlay.as_mut() {
                     *selected = index;
                 }
                 None

@@ -241,6 +241,8 @@ impl Client {
             Overlay::ShowDetail { .. } => self.handle_show_detail_key(key),
             Overlay::GenreDetail { .. } => self.handle_genre_detail_key(key),
             Overlay::WaitingList { .. } => self.handle_waiting_list_key(key),
+            Overlay::Lyrics { .. } => self.handle_lyrics_key(key),
+            Overlay::Visualizer => self.handle_visualizer_key(key),
             Overlay::OfflineDetail { .. } => self.handle_offline_detail_key(key),
             Overlay::ThemePicker { selected } => {
                 let count = ThemeId::ALL.len();
@@ -1142,5 +1144,63 @@ impl Client {
                 .player_control_action(other)
                 .unwrap_or(KeyAction::Continue),
         }
+    }
+
+    /// Handle key events in the lyrics (LRC) overlay.
+    fn handle_lyrics_key(&mut self, key: KeyEvent) -> KeyAction {
+        let selected = match self.view.overlay {
+            Some(Overlay::Lyrics { selected }) => selected,
+            _ => return KeyAction::Continue,
+        };
+
+        let tracks = match &self.view.lyrics_data {
+            Some(l) => &l.tracks,
+            None => return KeyAction::Continue,
+        };
+
+        match key.code {
+            // Enter: seek to the selected line's timestamp.
+            KeyCode::Enter => {
+                if let Some(line) = tracks.get(selected) {
+                    let secs = line.start_secs as u64;
+                    return KeyAction::SendCommand(Command::SeekAbsolute { secs });
+                }
+                KeyAction::Continue
+            }
+            // j/k or Up/Down: move between lines.
+            code if self.view.is_nav_up(code) => {
+                let new_sel = selected.saturating_sub(1);
+                self.view.overlay = Some(Overlay::Lyrics { selected: new_sel });
+                KeyAction::Continue
+            }
+            code if self.view.is_nav_down(code) => {
+                let max = tracks.len().saturating_sub(1);
+                let new_sel = (selected + 1).min(max);
+                self.view.overlay = Some(Overlay::Lyrics { selected: new_sel });
+                KeyAction::Continue
+            }
+            // Escape closes the lyrics view.
+            KeyCode::Esc | KeyCode::Char('y') => {
+                self.view.pop_overlay();
+                KeyAction::Continue
+            }
+            // Player controls stay active.
+            other => self
+                .player_control_action(other)
+                .unwrap_or(KeyAction::Continue),
+        }
+    }
+
+    /// Handle key events in the visualizer (FFT) overlay.
+    fn handle_visualizer_key(&mut self, key: KeyEvent) -> KeyAction {
+        match key.code {
+            // Escape closes the visualizer and disables it.
+            KeyCode::Esc | KeyCode::Char('v') => {
+                let cmd = Command::ToggleVisualizer;
+                return KeyAction::SendCommand(cmd);
+            }
+            _ => {}
+        }
+        KeyAction::Continue
     }
 }

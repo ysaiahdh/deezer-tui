@@ -26,6 +26,7 @@ pub(super) fn draw_settings_overlay(frame: &mut Frame, view: &ViewState, selecte
         (s.settings_themes, ""),
         (s.settings_quality, ""),
         (s.settings_equalizer, eq_status),
+        (s.settings_audio, ""),
         (s.settings_language, ""),
         (s.settings_vim_keys, vim_status),
         (s.settings_logout, ""),
@@ -78,7 +79,7 @@ pub(super) fn draw_settings_overlay(frame: &mut Frame, view: &ViewState, selecte
                     } else {
                         Theme::dim()
                     }
-                } else if i == 5 {
+                } else if i == 6 {
                     if view.vim_keys {
                         Style::default().fg(Theme::primary())
                     } else {

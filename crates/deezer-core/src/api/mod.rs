@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod cache;
 pub mod gateway;
+pub mod lyrics;
 pub mod media;
 pub mod models;
 

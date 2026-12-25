@@ -335,7 +335,28 @@ impl ViewState {
             self.nav_synced_from_daemon = true;
         }
         if status_msg_changed {
-            self.set_status_msg(snap.status_msg);
+            let msg = snap.status_msg.clone();
+            if let Some(ref m) = msg {
+                if !m.is_empty() {
+                    let lower = m.to_lowercase();
+                    let is_error = [
+                        "error", "erreur", "erro", "fehler", "failed", "échec", "fallo", "falha",
+                    ]
+                    .iter()
+                    .any(|needle| lower.contains(needle));
+                    let duration = if is_error {
+                        Duration::from_secs(5)
+                    } else {
+                        Duration::from_secs(3)
+                    };
+                    self.toast = Some(if is_error {
+                        Toast::error(m.clone(), duration)
+                    } else {
+                        Toast::new(m.clone(), duration)
+                    });
+                }
+            }
+            self.set_status_msg(msg);
         }
         self.login_error = snap.login_error;
         self.login_loading = snap.login_loading;

@@ -34,6 +34,12 @@ impl From<StreamReader> for AudioInput {
     }
 }
 
+/// Radix-2 FFT over a power-of-two window. Returns magnitudes for each bin.
+/// Used by the visualizer; no external crate is needed (Cooley-Tukey).
+pub struct FftMagnitudes {
+    pub bins: Arc<Vec<f32>>,
+}
+
 impl AudioInput {
     /// Size for logs: the full length for downloaded audio, `None` while streaming.
     pub fn known_len(&self) -> Option<usize> {
@@ -79,6 +85,44 @@ impl Seek for AudioInput {
 }
 
 type BoxSource = Box<dyn Source<Item = i16> + Send>;
+
+/// Source that tees each sample into a shared buffer for FFT visualization.
+struct TappingSource {
+    inner: BoxSource,
+    samples: Arc<std::sync::Mutex<Vec<i16>>>,
+}
+
+impl rodio::source::Source for TappingSource {
+    fn current_frame_len(&self) -> Option<usize> {
+        self.inner.current_frame_len()
+    }
+
+    fn channels(&self) -> u16 {
+        self.inner.channels()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
+
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        self.inner.try_seek(pos)
+    }
+}
+
+impl Iterator for TappingSource {
+    type Item = i16;
+
+    fn next(&mut self) -> Option<i16> {
+        let sample = self.inner.next()?;
+        self.samples.lock().unwrap().push(sample);
+        Some(sample)
+    }
+}
 
 /// Source that ends as soon as its flag is set. Lets a track queued for a
 /// gapless transition be dropped without touching the one playing.
@@ -232,6 +276,10 @@ pub struct PlayerEngine {
     backing: Option<AudioBacking>,
     /// Tracks still fading out after a crossfade.
     fading: Vec<FadingSink>,
+    /// PCM samples captured for FFT visualization.
+    pcm_samples: Arc<std::sync::Mutex<Vec<i16>>>,
+    /// Whether the audio visualizer is enabled (client requests it).
+    visualizer_enabled: bool,
     queued: Option<QueuedTrack>,
     crossfade_secs: f32,
     output_device: Option<String>,
@@ -266,6 +314,8 @@ impl PlayerEngine {
             active_sample_rate: 44_100,
             backing: None,
             fading: Vec::new(),
+            pcm_samples: Arc::new(std::sync::Mutex::new(Vec::new())),
+            visualizer_enabled: false,
             queued: None,
             crossfade_secs: crossfade_secs.clamp(0.0, 12.0),
             output_device,
@@ -278,6 +328,11 @@ impl PlayerEngine {
 
     pub fn output_device(&self) -> Option<&str> {
         self.output_device.as_deref()
+    }
+
+    /// Enable or disable the audio visualizer (FFT computation).
+    pub fn set_visualizer_enabled(&mut self, enabled: bool) {
+        self.visualizer_enabled = enabled;
     }
 
     /// Decoder chain for `audio`: normalization → equalizer → speed/balance/mono
@@ -335,7 +390,14 @@ impl PlayerEngine {
             AudioInput::Stream(s) => AudioBacking::Stream(s.handle()),
         };
         let fade = FadeHandle::new(1.0);
-        let (source, sample_rate) = self.decode(audio, fade.clone())?;
+        let (mut source, sample_rate) = self.decode(audio, fade.clone())?;
+        // Tap samples for FFT visualization when enabled.
+        if self.visualizer_enabled {
+            source = Box::new(TappingSource {
+                inner: source,
+                samples: Arc::clone(&self.pcm_samples),
+            });
+        }
         self.cancel_queued();
         self.clear_fading();
 
@@ -482,6 +544,22 @@ impl PlayerEngine {
     /// in memory (finished stream, offline file, podcast download).
     pub fn stream_progress(&self) -> Option<f64> {
         self.stream.as_ref()?.progress()
+    }
+
+    /// Store PCM samples for FFT visualization (replaces previous window).
+    pub fn store_pcm_samples(&mut self, samples: Vec<i16>) {
+        *self.pcm_samples.lock().unwrap() = samples;
+    }
+
+    /// Compute FFT magnitude spectrum from stored PCM samples.
+    /// Returns `None` when no samples are available.
+    pub fn fft_magnitudes(&self, window: usize) -> Option<Vec<f32>> {
+        let samples = self.pcm_samples.lock().ok()?;
+        if samples.len() < window {
+            return None;
+        }
+        let slice = &samples[samples.len() - window..];
+        Some(fft_magnitudes_from(slice))
     }
 
     /// Append the next track behind the current one: playback moves on to it
@@ -764,4 +842,73 @@ impl PlayerEngine {
         self.stream = None;
         Some(err)
     }
+}
+
+/// In-place radix-2 Cooley-Tukey FFT over complex numbers.
+/// `re` and `im` must have the same power-of-two length.
+fn fft_complex(re: &mut [f32], im: &mut [f32]) {
+    let n = re.len();
+    if n <= 1 || n & (n - 1) != 0 {
+        return;
+    }
+    // Bit-reversal permutation.
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    // Butterflies.
+    let mut length = 2usize;
+    while length <= n {
+        let half = length / 2;
+        for start in (0..n).step_by(length) {
+            for i in 0..half {
+                let even = start + i;
+                let odd = even + half;
+                let angle = -std::f32::consts::PI / half as f32 * i as f32;
+                let w_re = angle.cos();
+                let w_im = angle.sin();
+                let a_re = re[even];
+                let a_im = im[even];
+                let b_re = re[odd] * w_re - im[odd] * w_im;
+                let b_im = re[odd] * w_im + im[odd] * w_re;
+                re[even] = a_re + b_re;
+                im[even] = a_im + b_im;
+                re[odd] = a_re - b_re;
+                im[odd] = a_im - b_im;
+            }
+        }
+        length *= 2;
+    }
+}
+
+/// Magnitude spectrum of `samples` (real input, power-of-two window).
+/// Returns one magnitude per bin (0..=N/2), scaled to 0..1 for display.
+fn fft_magnitudes_from(samples: &[i16]) -> Vec<f32> {
+    let n = samples.len();
+    if n <= 1 || n & (n - 1) != 0 {
+        return vec![0.0];
+    }
+    let mut re = vec![0f32; n];
+    let mut im = vec![0f32; n];
+    for (i, &s) in samples.iter().enumerate() {
+        re[i] = s as f32 / 32768.0;
+    }
+    fft_complex(&mut re, &mut im);
+    // After the FFT, re[k]/im[k] are the DFT coefficients.
+    let mut mags = Vec::with_capacity(n / 2 + 1);
+    for k in 0..=n / 2 {
+        let mag = (re[k] * re[k] + im[k] * im[k]).sqrt();
+        // Normalize so the loudest bin is ~1.0.
+        mags.push(mag / n.max(1) as f32);
+    }
+    mags
 }

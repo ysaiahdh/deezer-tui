@@ -32,7 +32,7 @@ impl DeezerClient {
     }
 
     /// Call a gateway API method.
-    async fn gw_call(
+    pub(crate) async fn gw_call(
         &self,
         method: &str,
         params: serde_json::Value,

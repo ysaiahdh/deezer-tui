@@ -735,7 +735,7 @@ mod tests {
         let out: Vec<i16> = PlaybackFxSource::new(src, handle).collect();
         // Both channels should now be equal in the second half (after initial frame).
         let start = (out.len() / 2) & !1;
-        for pair in out[start..].chunks_exact(2) {
+        for pair in out[start..].as_chunks::<2>().0 {
             assert_eq!(pair[0], pair[1]);
         }
     }
@@ -747,8 +747,8 @@ mod tests {
         let handle = FxHandle::default();
         handle.set_balance(1.0);
         let out: Vec<i16> = PlaybackFxSource::new(src, handle).collect();
-        let left: Vec<i16> = out.chunks_exact(2).map(|c| c[0]).collect();
-        let right: Vec<i16> = out.chunks_exact(2).map(|c| c[1]).collect();
+        let left: Vec<i16> = out.as_chunks::<2>().0.iter().map(|c| c[0]).collect();
+        let right: Vec<i16> = out.as_chunks::<2>().0.iter().map(|c| c[1]).collect();
         assert_eq!(rms(&left), 0.0);
         assert!(rms(&right) > 1000.0);
     }

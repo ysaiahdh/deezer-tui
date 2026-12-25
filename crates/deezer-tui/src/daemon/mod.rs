@@ -26,6 +26,7 @@ use deezer_core::offline::OfflineIndex;
 use deezer_core::player::engine::{AudioInput, PlayerEngine};
 use deezer_core::player::eq::EqHandle;
 use deezer_core::player::fx::{AudioFxSettings, FxHandle};
+use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, PlayerState, RepeatMode};
 use deezer_core::player::stream::StreamReader;
 use deezer_core::Config;
@@ -48,6 +49,9 @@ const SEEK_SAFETY_MARGIN_SECS: u64 = 5;
 
 /// Async results from background tasks.
 enum AsyncResult {
+    LyricsLoaded(String),
+    LyricsUnavailable,
+    LyricsError(String),
     LoginSuccess(String),
     LoginError(String),
     MasterKeyReady([u8; 16]),
@@ -335,6 +339,12 @@ pub struct Daemon {
     // when the queue ends (mutually exclusive with `flow_active`).
     active_mood: Option<deezer_core::api::models::MoodItem>,
 
+    // Lyrics & visualizer
+    lyrics: Option<Lyrics>,
+    visualizer_enabled: bool,
+    /// Latest FFT magnitude spectrum (32 bins) for the visualizer.
+    fft_magnitudes: Vec<f32>,
+
     // Track ID for which we already sent log.listen during this play.
     // Reset on every new track start so each play is logged exactly once.
     listen_logged_for: Option<String>,
@@ -353,6 +363,25 @@ pub struct Daemon {
 }
 
 impl Daemon {
+    /// Fetch and cache lyrics for a track, sending the result through the async channel.
+    fn fetch_lyrics_for(&self, track: &TrackData) {
+        let track = track.clone();
+        let tx = self.async_tx.clone();
+        tokio::spawn(async move {
+            match deezer_core::api::lyrics::fetch_lyrics(&track).await {
+                Ok(Some(lyrics)) => {
+                    let _ = tx.send(AsyncResult::LyricsLoaded(lyrics.lrc));
+                }
+                Ok(None) => {
+                    let _ = tx.send(AsyncResult::LyricsUnavailable);
+                }
+                Err(e) => {
+                    let _ = tx.send(AsyncResult::LyricsError(e.to_string()));
+                }
+            }
+        });
+    }
+
     pub fn new() -> Result<Self> {
         let config = Config::load();
         let initial_volume = config.volume;
@@ -496,6 +525,9 @@ impl Daemon {
 
             track_generation: 0,
             consecutive_skip_count: 0,
+            lyrics: None,
+            visualizer_enabled: false,
+            fft_magnitudes: Vec::new(),
             prefetch: None,
             flow_active: false,
             active_mood: None,
