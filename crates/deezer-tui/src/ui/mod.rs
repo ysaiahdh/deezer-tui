@@ -57,15 +57,29 @@ fn draw_main(frame: &mut Frame, view: &mut ViewState) {
         area,
     );
 
-    // Layout: tabs (3 lines) | content (fill) | player bar (4 lines)
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(2),                 // Tab bar (tabs + bottom border)
-            Constraint::Min(5),                    // Content area
-            Constraint::Length(PLAYER_BAR_HEIGHT), // Player bar
-        ])
-        .split(area);
+    // Layout: tabs (2 lines) | content (fill) | optional footer (1) | player bar (4 lines)
+    let show_footer = area.height >= 12;
+    let chunks = if show_footer {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),                 // Tab bar (tabs + bottom border)
+                Constraint::Min(5),                    // Content area
+                Constraint::Length(1),                 // Contextual footer
+                Constraint::Length(PLAYER_BAR_HEIGHT), // Player bar
+            ])
+            .split(area)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),                 // Tab bar (tabs + bottom border)
+                Constraint::Min(5),                    // Content area
+                Constraint::Length(PLAYER_BAR_HEIGHT), // Player bar
+            ])
+            .split(area)
+    };
+    let player_idx = if show_footer { 3 } else { 2 };
 
     // Content area: detail overlays replace tab content.
     // Show album/artist detail as background whenever it appears anywhere in the overlay chain
@@ -107,9 +121,8 @@ fn draw_main(frame: &mut Frame, view: &mut ViewState) {
     // Mini-player mode (toggled with `z`, `--mini` CLI flag, or very small terminal <= 8 rows)
     if view.mini_player || frame.area().height <= 8 {
         let player_area = frame.area();
-        player::draw(frame, view, player_area);
+        player::draw_mini(frame, view, player_area);
         popup::draw(frame, view);
-        draw_notification(frame, view, player_area);
         return;
     }
 
@@ -137,14 +150,17 @@ fn draw_main(frame: &mut Frame, view: &mut ViewState) {
     }
 
     // Player bar
-    player::draw(frame, view, chunks[2]);
+    if show_footer {
+        common::draw_adaptive_footer(frame, view, chunks[2]);
+    }
+    player::draw(frame, view, chunks[player_idx]);
 
     // Popup overlay (drawn on top of everything)
     popup::draw(frame, view);
 
     // Status notification: right-aligned on the player bar's top separator.
     // Drawn last so popups' backdrop dimming doesn't wash it out.
-    draw_notification(frame, view, chunks[2]);
+    draw_notification(frame, view, chunks[player_idx]);
 }
 
 /// Draw the transient status notification as a right-aligned chip on the

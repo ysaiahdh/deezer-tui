@@ -27,7 +27,7 @@ use settings::{
 };
 
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 
 use crate::client::{Overlay, SubMenu, ViewState};
 use crate::i18n::t;
@@ -105,6 +105,10 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
         }
         Some(Overlay::EqSaveName { input, cursor }) => {
             draw_text_input_modal(frame, view, t().eq_save_prompt, input, *cursor);
+            return;
+        }
+        Some(Overlay::SaveQueueName { input, cursor }) => {
+            draw_text_input_modal(frame, view, t().save_queue_prompt, input, *cursor);
             return;
         }
         Some(Overlay::UpdateAvailable {

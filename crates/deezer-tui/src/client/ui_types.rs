@@ -784,6 +784,8 @@ pub enum Overlay {
     Audio { selected: usize },
     /// Name prompt for saving the current equalizer curve.
     EqSaveName { input: String, cursor: usize },
+    /// Name prompt for saving the current queue as a new playlist.
+    SaveQueueName { input: String, cursor: usize },
     /// Album detail view. `from_artist` is true when opened from the artist detail page.
     AlbumDetail { from_artist: bool },
     /// Artist detail view.

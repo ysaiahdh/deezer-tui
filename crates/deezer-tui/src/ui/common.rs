@@ -6,7 +6,8 @@ use std::cell::Cell;
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use crate::client::{ClickTarget, ViewState};
+use crate::client::{ClickTarget, Overlay, ViewState};
+use crate::i18n::t;
 use crate::theme::Theme;
 use deezer_core::player::state::PlaybackStatus;
 
@@ -245,6 +246,88 @@ pub fn shortcut_line(text: &'static str) -> Line<'static> {
         spans.push(Span::styled(rest, Theme::dim()));
     }
     Line::from(spans)
+}
+
+/// Draw a single-line contextual footer with the 4-5 shortcuts most useful for
+/// the currently active screen. Purely informational: never steals focus.
+pub fn draw_adaptive_footer(frame: &mut Frame, view: &ViewState, area: Rect) {
+    let s = t();
+    let hints: Vec<(&str, &str)> = match &view.overlay {
+        Some(Overlay::WaitingList { .. }) => vec![
+            ("Enter", s.hint_play.trim()),
+            ("J / K", s.hint_reorder.trim()),
+            ("S", s.hint_save_queue.trim()),
+            ("d", s.hint_remove.trim()),
+            ("Esc", s.hint_close.trim()),
+        ],
+        Some(Overlay::AlbumDetail { .. })
+        | Some(Overlay::ArtistDetail)
+        | Some(Overlay::PlaylistDetail { .. })
+        | Some(Overlay::ShowDetail { .. })
+        | Some(Overlay::GenreDetail { .. }) => vec![
+            ("Enter", s.hint_play.trim()),
+            ("L", s.hint_favorite.trim()),
+            ("x", s.hint_menu.trim()),
+            ("Esc", s.hint_close.trim()),
+        ],
+        Some(Overlay::OfflineDetail { .. }) => vec![
+            ("Enter", s.hint_play.trim()),
+            ("/", s.hint_filter.trim()),
+            ("x", s.hint_menu.trim()),
+            ("Esc", s.hint_close.trim()),
+        ],
+        Some(_) => return,
+        None => match view.active_tab {
+            crate::protocol::ActiveTab::Search => vec![
+                ("/", s.hint_filter.trim()),
+                ("Enter", s.hint_play.trim()),
+                ("x", s.hint_menu.trim()),
+                ("Space", s.help_play_pause.trim()),
+                ("?", s.help_this_help.trim()),
+            ],
+            crate::protocol::ActiveTab::Favorites => vec![
+                ("Enter", s.hint_play.trim()),
+                ("L", s.hint_favorite.trim()),
+                ("g", s.help_shuffle_favorites.trim()),
+                ("x", s.hint_menu.trim()),
+                ("?", s.help_this_help.trim()),
+            ],
+            crate::protocol::ActiveTab::Explore => vec![
+                ("←/→", s.help_navigate_categories.trim()),
+                ("Enter", s.hint_play.trim()),
+                ("x", s.hint_menu.trim()),
+                ("Space", s.help_play_pause.trim()),
+                ("?", s.help_this_help.trim()),
+            ],
+            crate::protocol::ActiveTab::Downloads => vec![
+                ("/", s.hint_filter.trim()),
+                ("Enter", s.hint_open_tracks.trim()),
+                ("x", s.hint_menu.trim()),
+                ("Space", s.help_play_pause.trim()),
+                ("?", s.help_this_help.trim()),
+            ],
+        },
+    };
+    let mut spans: Vec<Span> = Vec::new();
+    for (i, (key, label)) in hints.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("  ", Theme::dim()));
+        }
+        spans.push(Span::styled(*key, Theme::shortcut_key()));
+        spans.push(Span::styled(format!(" {label}"), Theme::dim()));
+    }
+    let line = Line::from(spans);
+    let width = (line.width() as u16).min(area.width);
+    if width == 0 || area.height == 0 {
+        return;
+    }
+    let centered = Rect {
+        x: area.x + (area.width.saturating_sub(width)) / 2,
+        y: area.y,
+        width,
+        height: 1,
+    };
+    frame.render_widget(Paragraph::new(line), centered);
 }
 
 /// Deezer logo in pixel art using Unicode block characters.

@@ -1,6 +1,26 @@
 use super::super::*;
 
 impl Client {
+    /// Navigate to the previous history entry (Alt+Left / Backspace).
+    pub(super) fn nav_history_back(&mut self) -> KeyAction {
+        if let Some(prev) = self.view.nav_back.pop() {
+            let cur = self.view.snapshot_nav();
+            self.view.nav_forward.push(cur);
+            self.view.restore_nav(prev);
+        }
+        KeyAction::Continue
+    }
+
+    /// Navigate to the next history entry (Alt+Right).
+    pub(super) fn nav_history_forward(&mut self) -> KeyAction {
+        if let Some(next) = self.view.nav_forward.pop() {
+            let cur = self.view.snapshot_nav();
+            self.view.nav_back.push(cur);
+            self.view.restore_nav(next);
+        }
+        KeyAction::Continue
+    }
+
     pub(in crate::client) fn handle_key(&mut self, key: KeyEvent) -> KeyAction {
         debug!(?key, "client key event");
 
@@ -394,8 +414,14 @@ impl Client {
         match key.code {
             // Tab navigation (disabled in offline mode — only Offline tab available)
             KeyCode::Tab | KeyCode::BackTab if self.view.is_offline => KeyAction::Continue,
-            KeyCode::Tab => KeyAction::SendCommand(Command::NextTab),
-            KeyCode::BackTab => KeyAction::SendCommand(Command::PrevTab),
+            KeyCode::Tab => {
+                self.view.push_nav_history();
+                KeyAction::SendCommand(Command::NextTab)
+            }
+            KeyCode::BackTab => {
+                self.view.push_nav_history();
+                KeyAction::SendCommand(Command::PrevTab)
+            }
 
             // Enter search/filter typing mode
             KeyCode::Char('/') => {
@@ -421,25 +447,16 @@ impl Client {
                 KeyAction::Continue
             }
 
-            // Navigation history back (Alt+Left)
-            KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => {
-                if let Some(prev) = self.view.nav_back.pop() {
-                    let cur = self.view.snapshot_nav();
-                    self.view.nav_forward.push(cur);
-                    self.view.restore_nav(prev);
-                }
-                KeyAction::Continue
-            }
+            // Navigation history back (Alt+Left / Backspace)
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::ALT) => self.nav_history_back(),
 
             // Navigation history forward (Alt+Right)
             KeyCode::Right if key.modifiers.contains(KeyModifiers::ALT) => {
-                if let Some(next) = self.view.nav_forward.pop() {
-                    let cur = self.view.snapshot_nav();
-                    self.view.nav_back.push(cur);
-                    self.view.restore_nav(next);
-                }
-                KeyAction::Continue
+                self.nav_history_forward()
             }
+
+            // Backspace: back in navigation history
+            KeyCode::Backspace => self.nav_history_back(),
 
             // Open waiting list
             KeyCode::Char('w') => {
@@ -464,8 +481,14 @@ impl Client {
             }
 
             // Category navigation (h/l or left/right)
-            code if self.view.is_nav_left(code) => KeyAction::SendCommand(Command::PrevCategory),
-            code if self.view.is_nav_right(code) => KeyAction::SendCommand(Command::NextCategory),
+            code if self.view.is_nav_left(code) => {
+                self.view.push_nav_history();
+                KeyAction::SendCommand(Command::PrevCategory)
+            }
+            code if self.view.is_nav_right(code) => {
+                self.view.push_nav_history();
+                KeyAction::SendCommand(Command::NextCategory)
+            }
 
             // List navigation
             code if self.view.is_nav_up(code) => {
@@ -691,7 +714,7 @@ impl Client {
 
             // Escape in normal mode: open settings
             KeyCode::Esc => {
-                self.view.overlay = Some(Overlay::Settings { selected: 0 });
+                self.view.push_overlay(Overlay::Settings { selected: 0 });
                 KeyAction::Continue
             }
 

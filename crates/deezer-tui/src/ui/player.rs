@@ -249,3 +249,107 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
     );
     view.record_click(ctrl_chunks[1], ClickTarget::FlowChip);
 }
+
+/// Compact mini-player for small terminals / tmux splits (`z` or `--mini`).
+/// Adapts to heights 1..=8 without panicking; shows title/artist, progress
+/// bar and clickable transport controls.
+pub fn draw_mini(frame: &mut Frame, view: &ViewState, area: Rect) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    frame.render_widget(
+        Block::default().style(Style::default().bg(Theme::surface())),
+        area,
+    );
+    let s = t();
+    let status_icon = match view.status {
+        PlaybackStatus::Playing => Span::styled(">> ", Style::default().fg(Color::Green)),
+        PlaybackStatus::Paused => Span::styled("|| ", Style::default().fg(Color::Yellow)),
+        PlaybackStatus::Loading => Span::styled(".. ", Style::default().fg(Color::Cyan)),
+        PlaybackStatus::Stopped => Span::styled("[] ", Theme::dim()),
+    };
+    let info_rect = Rect { height: 1, ..area };
+    let info_line = if let Some(ref track) = view.current_track {
+        Line::from(vec![
+            status_icon,
+            Span::styled(
+                &track.title,
+                Style::default()
+                    .fg(Theme::text_color())
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" - ", Theme::dim()),
+            Span::styled(&track.artist, Style::default().fg(Theme::primary())),
+        ])
+    } else {
+        Line::from(vec![
+            status_icon,
+            Span::styled(s.no_track_loaded, Theme::dim()),
+        ])
+    };
+    frame.render_widget(Paragraph::new(info_line), info_rect);
+    view.record_click(info_rect, ClickTarget::CurrentTrack);
+
+    if area.height < 2 {
+        return;
+    }
+    let progress_rect = Rect {
+        x: area.x,
+        y: area.y + 1,
+        width: area.width,
+        height: 1,
+    };
+    let ratio = view.progress_percent().min(1.0);
+    let progress = Gauge::default()
+        .gauge_style(
+            Style::default()
+                .fg(Theme::progress_fill())
+                .bg(Theme::progress_bg()),
+        )
+        .ratio(ratio)
+        .label(view.format_position());
+    view.progress_bar_rect.set(Some(progress_rect));
+    frame.render_widget(progress, progress_rect);
+    view.record_click(progress_rect, ClickTarget::ProgressBar(progress_rect));
+
+    if area.height < 3 {
+        return;
+    }
+    let ctrl_rect = Rect {
+        x: area.x,
+        y: area.y + 2,
+        width: area.width,
+        height: 1,
+    };
+    let key = Theme::shortcut_key();
+    let dim = Theme::dim();
+    let play_glyph = if view.status == PlaybackStatus::Playing {
+        "‖"
+    } else {
+        "▶"
+    };
+    let controls = Line::from(vec![
+        Span::styled("  ", dim),
+        Span::styled("◀◀", key),
+        Span::styled(" ", dim),
+        Span::styled(play_glyph, key),
+        Span::styled(" ", dim),
+        Span::styled("▶▶", key),
+        Span::styled("  ", dim),
+        Span::styled("Space", key),
+        Span::styled(" ", dim),
+        Span::styled(s.play_pause, dim),
+    ]);
+    frame.render_widget(Paragraph::new(controls), ctrl_rect);
+    let btn = |offset: u16, width: u16| Rect {
+        x: ctrl_rect.x + offset,
+        y: ctrl_rect.y,
+        width: width.min(ctrl_rect.width.saturating_sub(offset)),
+        height: 1,
+    };
+    if ctrl_rect.width > 2 {
+        view.record_click(btn(2, 2), ClickTarget::PrevTrack);
+        view.record_click(btn(5, 1), ClickTarget::PlayPause);
+        view.record_click(btn(7, 2), ClickTarget::NextTrack);
+    }
+}

@@ -376,7 +376,7 @@ fn is_stale_jwt(err: &DeezerError) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{build_all_results, is_stale_jwt};
-    use crate::api::models::{AlbumData, DeezerError, DisplayItem, ItemKind};
+    use crate::api::models::{DeezerError, ItemKind};
     use crate::api::DeezerClient;
 
     /// Live tests read the ARL from the environment so no token is committed.

@@ -864,8 +864,16 @@ impl Client {
         match target {
             // Offline mode shows a single tab — there is nothing to switch to.
             ClickTarget::Tab(_) if self.view.is_offline => KeyAction::Continue,
-            ClickTarget::Tab(tab) => KeyAction::SendCommand(Command::SetTab { tab }),
-            ClickTarget::Category(index) => KeyAction::SendCommand(Command::SetCategory { index }),
+            ClickTarget::Tab(tab) => {
+                if self.view.active_tab != tab {
+                    self.view.push_nav_history();
+                }
+                KeyAction::SendCommand(Command::SetTab { tab })
+            }
+            ClickTarget::Category(index) => {
+                self.view.push_nav_history();
+                KeyAction::SendCommand(Command::SetCategory { index })
+            }
             ClickTarget::ArtistSubTab(index) => {
                 if let Some(&sub_tab) = ArtistSubTab::ALL.get(index) {
                     self.view.artist_detail_sub_tab = sub_tab;

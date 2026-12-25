@@ -376,6 +376,10 @@ pub(super) fn draw_waiting_list(frame: &mut Frame, view: &ViewState, selected: u
 
     // Footer hints
     let hints = Line::from(vec![
+        Span::styled("J / K", Theme::shortcut_key()),
+        Span::styled(s.hint_reorder, Theme::dim()),
+        Span::styled("S", Theme::shortcut_key()),
+        Span::styled(s.hint_save_queue, Theme::dim()),
         Span::styled("d", Theme::shortcut_key()),
         Span::styled(s.hint_remove, Theme::dim()),
         Span::styled("L / f", Theme::shortcut_key()),

@@ -174,13 +174,46 @@ pub struct ViewState {
 pub const STATUS_MSG_TTL: Duration = Duration::from_secs(7);
 
 /// Snapshot of a visited view for navigation history (Alt+Left / Alt+Right / Backspace).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct NavSnapshot {
     pub tab: ActiveTab,
     pub category: usize,
+    pub explore_category: ExploreCategory,
     pub overlay: Option<Overlay>,
+    pub overlay_stack: Vec<Overlay>,
+    pub album_detail: Option<AlbumDetail>,
+    pub artist_detail: Option<ArtistDetail>,
+    pub playlist_detail: Option<PlaylistDetail>,
+    pub genre_detail: Option<GenreDetail>,
+    pub artist_detail_sub_tab: ArtistSubTab,
     pub scroll_offset: usize,
     pub selected_index: usize,
+}
+
+impl NavSnapshot {
+    fn same_view(&self, other: &Self) -> bool {
+        self.tab == other.tab
+            && self.category == other.category
+            && self.explore_category == other.explore_category
+            && self.overlay == other.overlay
+            && self.scroll_offset == other.scroll_offset
+            && self.selected_index == other.selected_index
+    }
+}
+
+/// Whether an overlay is a browsable page that belongs in the back/forward history.
+fn is_history_overlay(overlay: &Overlay) -> bool {
+    matches!(
+        overlay,
+        Overlay::AlbumDetail { .. }
+            | Overlay::ArtistDetail
+            | Overlay::PlaylistDetail { .. }
+            | Overlay::ShowDetail { .. }
+            | Overlay::GenreDetail { .. }
+            | Overlay::WaitingList { .. }
+            | Overlay::OfflineDetail { .. }
+            | Overlay::Lyrics { .. }
+    )
 }
 
 /// A temporary notification message that auto-dismisses.
@@ -428,6 +461,9 @@ impl ViewState {
     /// Push current overlay onto the stack and navigate to a new one.
     /// Also queues the corresponding daemon nav command if it's a nav overlay.
     pub(super) fn push_overlay(&mut self, new: Overlay) {
+        if is_history_overlay(&new) && self.overlay.as_ref().is_none_or(|cur| cur != &new) {
+            self.push_nav_history();
+        }
         if let Some(nav) = new.to_nav() {
             self.nav_commands.push(Command::PushNavOverlay(nav));
         }
@@ -440,6 +476,9 @@ impl ViewState {
     /// Pop back to the previous overlay (or None if stack is empty).
     /// Only sends daemon nav command if the current overlay is a nav type.
     pub(super) fn pop_overlay(&mut self) {
+        if self.overlay.as_ref().is_some_and(is_history_overlay) {
+            self.push_nav_history();
+        }
         if self.overlay.as_ref().and_then(|o| o.to_nav()).is_some() {
             self.nav_commands.push(Command::PopNavOverlay);
         }
@@ -488,7 +527,14 @@ impl ViewState {
         NavSnapshot {
             tab: self.active_tab,
             category,
+            explore_category: self.explore_category,
             overlay: self.overlay.clone(),
+            overlay_stack: self.overlay_stack.clone(),
+            album_detail: self.album_detail.clone(),
+            artist_detail: self.artist_detail.clone(),
+            playlist_detail: self.playlist_detail.clone(),
+            genre_detail: self.genre_detail.clone(),
+            artist_detail_sub_tab: self.artist_detail_sub_tab,
             scroll_offset,
             selected_index,
         }
@@ -497,7 +543,11 @@ impl ViewState {
     /// Push the current view onto `nav_back` and clear `nav_forward`.
     pub(super) fn push_nav_history(&mut self) {
         let snap = self.snapshot_nav();
-        if self.nav_back.last() != Some(&snap) {
+        if self
+            .nav_back
+            .last()
+            .is_none_or(|last| !last.same_view(&snap))
+        {
             self.nav_back.push(snap);
             if self.nav_back.len() > 50 {
                 self.nav_back.remove(0);
@@ -522,7 +572,14 @@ impl ViewState {
             }
             _ => {}
         }
+        self.explore_category = snap.explore_category;
         self.overlay = snap.overlay;
+        self.overlay_stack = snap.overlay_stack;
+        self.album_detail = snap.album_detail;
+        self.artist_detail = snap.artist_detail;
+        self.playlist_detail = snap.playlist_detail;
+        self.genre_detail = snap.genre_detail;
+        self.artist_detail_sub_tab = snap.artist_detail_sub_tab;
         let scroll_kind = match &mut self.overlay {
             Some(Overlay::AlbumDetail { .. }) => {
                 self.album_detail_selected = snap.selected_index;
@@ -565,11 +622,37 @@ impl ViewState {
         self.scroll
             .borrow_mut()
             .insert(scroll_kind, snap.scroll_offset);
+
+        // Keep the daemon's tab/category and overlay stack in sync with the
+        // restored view so subsequent snapshots/commands operate on the same page.
+        self.nav_commands.push(Command::SetTab {
+            tab: self.active_tab,
+        });
+        match self.active_tab {
+            ActiveTab::Search | ActiveTab::Favorites => {
+                self.nav_commands.push(Command::SetCategory {
+                    index: snap.category,
+                });
+            }
+            _ => {}
+        }
+        self.nav_commands.push(Command::ClearNavOverlayStack);
+        for overlay in &self.overlay_stack {
+            if let Some(nav) = overlay.to_nav() {
+                self.nav_commands.push(Command::PushNavOverlay(nav));
+            }
+        }
+        if let Some(nav) = self.overlay.as_ref().and_then(Overlay::to_nav) {
+            self.nav_commands.push(Command::PushNavOverlay(nav));
+        }
     }
 
     /// Set a nav overlay as the top-level (clear stack first).
     /// Used when entering a detail view from the main content area.
     pub(super) fn set_nav_overlay(&mut self, new: Overlay) {
+        if self.overlay.as_ref().is_none_or(|cur| cur != &new) {
+            self.push_nav_history();
+        }
         self.overlay_stack.clear();
         self.overlay = Some(new.clone());
         if let Some(nav) = new.to_nav() {
@@ -607,6 +690,7 @@ impl ViewState {
                     | Overlay::Equalizer { .. }
                     | Overlay::Audio { .. }
                     | Overlay::EqSaveName { .. }
+                    | Overlay::SaveQueueName { .. }
                     | Overlay::Info { .. }
                     | Overlay::UpdateAvailable { .. }
                     | Overlay::Updating { .. }
@@ -872,6 +956,10 @@ impl ViewState {
             || self.offline_filter_typing
             || self.offline_detail_filter_typing
             || self.playlist_detail_filter_typing
+            || matches!(
+                self.overlay,
+                Some(Overlay::EqSaveName { .. }) | Some(Overlay::SaveQueueName { .. })
+            )
     }
 
     /// Whether the favorites filter is active (has content or is being typed).

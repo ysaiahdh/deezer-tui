@@ -3,6 +3,10 @@ use super::super::*;
 impl Client {
     /// Handle key events when an overlay is open.
     pub(super) fn handle_overlay_key(&mut self, key: KeyEvent) -> KeyAction {
+        // Backspace navigates the view history unless a text field active.
+        if key.code == KeyCode::Backspace && !self.view.is_text_input_active() {
+            return self.nav_history_back();
+        }
         let vim_keys = self.view.vim_keys;
         let overlay = self.view.overlay.as_mut().unwrap();
         match overlay {
@@ -41,7 +45,7 @@ impl Client {
                 KeyAction::Continue
             }
             Overlay::Settings { selected } => {
-                const SETTINGS_COUNT: usize = 9;
+                const SETTINGS_COUNT: usize = 10;
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
                         self.view.pop_overlay();
@@ -52,7 +56,7 @@ impl Client {
                     code if ViewState::nav_down(code, vim_keys) => {
                         *selected = (*selected + 1).min(SETTINGS_COUNT - 1);
                     }
-                    KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if *selected == 5 => {
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if *selected == 6 => {
                         self.view.vim_keys = !self.view.vim_keys;
                         let _ = Config::update(|c| c.vim_keys = self.view.vim_keys);
                     }
@@ -90,6 +94,11 @@ impl Client {
                                 return KeyAction::Continue;
                             }
                             4 => {
+                                // Audio settings (speed, balance, crossfade, mono, normalize, device)
+                                self.view.push_overlay(Overlay::Audio { selected: 0 });
+                                return KeyAction::Continue;
+                            }
+                            5 => {
                                 // Language
                                 let current = i18n::current_locale();
                                 let idx =
@@ -98,22 +107,22 @@ impl Client {
                                     .push_overlay(Overlay::LanguagePicker { selected: idx });
                                 return KeyAction::Continue;
                             }
-                            5 => {
+                            6 => {
                                 // Vim navigation keys toggle
                                 self.view.vim_keys = !self.view.vim_keys;
                                 let _ = Config::update(|c| c.vim_keys = self.view.vim_keys);
                                 return KeyAction::Continue;
                             }
-                            6 => {
+                            7 => {
                                 // Logout
                                 self.view.pop_overlay();
                                 return KeyAction::SendCommand(Command::Logout);
                             }
-                            7 => {
+                            8 => {
                                 // Send to background
                                 return KeyAction::Detach;
                             }
-                            8 => {
+                            9 => {
                                 // Quit
                                 return KeyAction::Quit;
                             }
@@ -329,8 +338,119 @@ impl Client {
                 // Ignore all keys while update is in progress
                 KeyAction::Continue
             }
-            Overlay::Audio { .. } | Overlay::EqSaveName { .. } => {
-                // These overlays are handled elsewhere; ignore keys here.
+            Overlay::Audio { selected } => {
+                let sel = *selected;
+                let mut audio = self.view.audio.clone();
+                let devices_count = self.view.output_devices.len() + 1; // + system default
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.view.pop_overlay();
+                        return KeyAction::Continue;
+                    }
+                    code if ViewState::nav_up(code, vim_keys) => {
+                        *selected = sel.saturating_sub(1);
+                        return KeyAction::Continue;
+                    }
+                    code if ViewState::nav_down(code, vim_keys) => {
+                        *selected = (sel + 1).min(5);
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Left | KeyCode::Right if sel <= 2 || sel == 5 => {
+                        let delta: f32 = if key.code == KeyCode::Right {
+                            1.0
+                        } else {
+                            -1.0
+                        };
+                        match sel {
+                            0 => {
+                                audio.crossfade_secs =
+                                    (audio.crossfade_secs + delta * 0.5).clamp(0.0, 15.0)
+                            }
+                            1 => {
+                                audio.playback_speed =
+                                    (audio.playback_speed + delta * 0.05).clamp(0.5, 2.0)
+                            }
+                            2 => audio.balance = (audio.balance + delta * 0.1).clamp(-1.0, 1.0),
+                            5 => {
+                                // Cycle output device: system default, then available devices
+                                let current = self.view.output_device.clone();
+                                let mut options: Vec<Option<String>> = vec![None];
+                                options.extend(self.view.output_devices.iter().cloned().map(Some));
+                                let idx = options.iter().position(|d| *d == current).unwrap_or(0);
+                                let next = (idx + 1) % devices_count.max(1);
+                                let device = options.get(next).cloned().flatten();
+                                self.view.output_device = device.clone();
+                                return KeyAction::SendCommand(Command::SetOutputDevice { device });
+                            }
+                            _ => {}
+                        }
+                        self.view.audio = audio.clone();
+                        return KeyAction::SendCommand(Command::SetAudioSettings {
+                            settings: audio,
+                        });
+                    }
+                    KeyCode::Enter | KeyCode::Char(' ') if sel == 3 => {
+                        audio.mono = !audio.mono;
+                        self.view.audio = audio.clone();
+                        return KeyAction::SendCommand(Command::SetAudioSettings {
+                            settings: audio,
+                        });
+                    }
+                    KeyCode::Enter | KeyCode::Char(' ') if sel == 4 => {
+                        audio.normalize_audio = !audio.normalize_audio;
+                        self.view.audio = audio.clone();
+                        return KeyAction::SendCommand(Command::SetAudioSettings {
+                            settings: audio,
+                        });
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::SaveQueueName { input, cursor } => {
+                match key.code {
+                    KeyCode::Esc => self.view.pop_overlay(),
+                    KeyCode::Backspace => {
+                        if *cursor > 0 && *cursor <= input.len() {
+                            input.remove(*cursor - 1);
+                            *cursor -= 1;
+                        }
+                    }
+                    KeyCode::Left => *cursor = cursor.saturating_sub(1),
+                    KeyCode::Right => *cursor = (*cursor + 1).min(input.len()),
+                    KeyCode::Char(c) => {
+                        input.insert(*cursor, c);
+                        *cursor += 1;
+                    }
+                    KeyCode::Enter => {
+                        let title = input.trim().to_string();
+                        if !title.is_empty() {
+                            self.view.pop_overlay();
+                            return KeyAction::SendCommand(Command::SaveQueueAsPlaylist { title });
+                        }
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
+            Overlay::EqSaveName { input, cursor } => {
+                match key.code {
+                    KeyCode::Esc => self.view.pop_overlay(),
+                    KeyCode::Enter => self.view.pop_overlay(),
+                    KeyCode::Backspace => {
+                        if *cursor > 0 && *cursor <= input.len() {
+                            input.remove(*cursor - 1);
+                            *cursor -= 1;
+                        }
+                    }
+                    KeyCode::Left => *cursor = cursor.saturating_sub(1),
+                    KeyCode::Right => *cursor = (*cursor + 1).min(input.len()),
+                    KeyCode::Char(c) => {
+                        input.insert(*cursor, c);
+                        *cursor += 1;
+                    }
+                    _ => {}
+                }
                 KeyAction::Continue
             }
         }
@@ -1087,6 +1207,34 @@ impl Client {
         }
 
         match key.code {
+            // Save current queue as a new playlist
+            KeyCode::Char('S') => {
+                self.view.push_overlay(Overlay::SaveQueueName {
+                    input: String::new(),
+                    cursor: 0,
+                });
+                KeyAction::Continue
+            }
+            // Reorder: K / Shift+Up moves the selected track up, J / Shift+Down down
+            KeyCode::Char('K') if selected > 0 && selected < self.view.queue.len() => {
+                self.move_queue_item(selected, selected - 1)
+            }
+            KeyCode::Up
+                if key.modifiers.contains(KeyModifiers::SHIFT)
+                    && selected > 0
+                    && selected < self.view.queue.len() =>
+            {
+                self.move_queue_item(selected, selected - 1)
+            }
+            KeyCode::Char('J') if selected + 1 < self.view.queue.len() => {
+                self.move_queue_item(selected, selected + 1)
+            }
+            KeyCode::Down
+                if key.modifiers.contains(KeyModifiers::SHIFT)
+                    && selected + 1 < self.view.queue.len() =>
+            {
+                self.move_queue_item(selected, selected + 1)
+            }
             KeyCode::Enter => {
                 if selected < self.view.queue.len() {
                     KeyAction::SendCommand(Command::PlayFromQueue { index: selected })
@@ -1144,6 +1292,23 @@ impl Client {
                 .player_control_action(other)
                 .unwrap_or(KeyAction::Continue),
         }
+    }
+
+    /// Optimistically swap two adjacent queue items and tell the daemon.
+    fn move_queue_item(&mut self, from: usize, to: usize) -> KeyAction {
+        if from >= self.view.queue.len() || to >= self.view.queue.len() || from == to {
+            return KeyAction::Continue;
+        }
+        self.view.queue.swap(from, to);
+        if self.view.queue_index == from {
+            self.view.queue_index = to;
+        } else if from < self.view.queue_index && to >= self.view.queue_index {
+            self.view.queue_index = self.view.queue_index.saturating_sub(1);
+        } else if from > self.view.queue_index && to <= self.view.queue_index {
+            self.view.queue_index += 1;
+        }
+        self.view.overlay = Some(Overlay::WaitingList { selected: to });
+        KeyAction::SendCommand(Command::MoveQueueItem { from, to })
     }
 
     /// Handle key events in the lyrics (LRC) overlay.

@@ -19,6 +19,14 @@ All notable changes to this project will be documented in this file.
 - `e` now bypasses the equalizer instantly; `E` opens the equalizer editor
 - Synchronized lyrics (LRC): press `y` to view timed lyrics, `Enter` on a line seeks to it
 - Audio visualizer: press `v` to toggle real-time FFT spectrum display; zero CPU when closed
+- Mouse: click the transport buttons, drag the progress bar to seek, scroll the volume, double-click a track to play, right-click for the context menu
+- Navigation history: `Alt+←` / `Alt+→` / `Backspace` return to previous views and restore their scroll position
+- Mini-player (`z` or `--mini`): compact layout for narrow tmux splits and terminals shorter than 9 rows
+- Compact corner toasts for status messages (favorites, queue, playlists, downloads) without stealing keyboard focus
+- Contextual footer showing the most useful shortcuts for the active screen
+- Queue editor: `J` / `K` (or `Shift+↑` / `Shift+↓`) reorder tracks, `S` saves the queue as a new playlist
+- Theme picker previews themes live while moving the cursor; `Esc` restores the previous theme
+- Settings now expose the Audio options (speed, mono, balance, crossfade, output device)
 ## [1.21.0] - 2026-10-22
 
 ### Changed

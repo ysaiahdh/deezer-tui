@@ -527,12 +527,24 @@ impl Daemon {
                     let tx = self.async_tx.clone();
                     tokio::spawn(async move {
                         let guard = client.lock().await;
-                        if let Ok(playlist_id) = guard.create_playlist(&title).await {
-                            let ids: Vec<&str> = track_ids.iter().map(String::as_str).collect();
-                            let result = guard.add_to_playlist(&playlist_id, &ids).await;
-                            let _ = tx.send(AsyncResult::FavoriteError(
-                                result.err().map(|e| e.to_string()).unwrap_or_default(),
-                            ));
+                        match guard.create_playlist(&title).await {
+                            Ok(playlist_id) => {
+                                let ids: Vec<&str> = track_ids.iter().map(String::as_str).collect();
+                                match guard.add_to_playlist(&playlist_id, &ids).await {
+                                    Ok(_) => {
+                                        let _ = tx.send(AsyncResult::PlaylistCreatedAndAdded {
+                                            playlist_id,
+                                        });
+                                    }
+                                    Err(e) => {
+                                        let _ = tx
+                                            .send(AsyncResult::PlaylistCreatedError(e.to_string()));
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                let _ = tx.send(AsyncResult::PlaylistCreatedError(e.to_string()));
+                            }
                         }
                     });
                 }
