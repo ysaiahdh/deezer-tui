@@ -44,6 +44,35 @@ impl Client {
         }
     }
 
+    /// Copy the Deezer URL (or Markdown link) of the focused item to the
+    /// system clipboard. No-op with a toast when nothing is focused.
+    pub(super) fn copy_focused(&mut self, markdown: bool) -> KeyAction {
+        let Some(media) = self.view.focused_media() else {
+            self.view.toast = Some(Toast::new(t().no_favorites.into(), Duration::from_secs(2)));
+            return KeyAction::Continue;
+        };
+        let text = if markdown {
+            format!("[{} - {}]({})", media.artist, media.title, media.url)
+        } else {
+            media.url.clone()
+        };
+        match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(&text)) {
+            Ok(()) => {
+                self.view.toast = Some(Toast::new(
+                    t().copied_to_clipboard.into(),
+                    Duration::from_secs(2),
+                ));
+            }
+            Err(e) => {
+                self.view.toast = Some(Toast::new(
+                    format!("Clipboard error: {e}"),
+                    Duration::from_secs(3),
+                ));
+            }
+        }
+        KeyAction::Continue
+    }
+
     /// Toggle favorite for the currently focused track in any list/overlay, or
     /// fall back to toggling the currently playing track.
     pub(super) fn toggle_like_focused_or_playing(&mut self) -> KeyAction {
@@ -603,6 +632,94 @@ impl Client {
                     }
                 }
                 self.view.popup = None;
+                KeyAction::Continue
+            }
+            PopupAction::CopyUrl => {
+                let url = match &target {
+                    PopupTarget::Track(track) => {
+                        format!("https://www.deezer.com/track/{}", track.track_id)
+                    }
+                    PopupTarget::Artist { artist_id, .. } => {
+                        format!("https://www.deezer.com/artist/{artist_id}")
+                    }
+                    PopupTarget::Album { album_id, .. } => {
+                        format!("https://www.deezer.com/album/{album_id}")
+                    }
+                    PopupTarget::Playlist { playlist_id, .. } => {
+                        format!("https://www.deezer.com/playlist/{playlist_id}")
+                    }
+                };
+                match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(&url)) {
+                    Ok(()) => {
+                        self.view.toast = Some(Toast::new(
+                            t().copied_to_clipboard.into(),
+                            Duration::from_secs(2),
+                        ));
+                    }
+                    Err(e) => {
+                        self.view.toast = Some(Toast::new(
+                            format!("Clipboard error: {e}"),
+                            Duration::from_secs(3),
+                        ));
+                    }
+                }
+                self.view.popup = None;
+                KeyAction::Continue
+            }
+            PopupAction::CopyMarkdown => {
+                let md = match &target {
+                    PopupTarget::Track(track) => {
+                        format!(
+                            "[{} - {}](https://www.deezer.com/track/{})",
+                            track.artist, track.title, track.track_id
+                        )
+                    }
+                    PopupTarget::Artist { artist_id, .. } => {
+                        format!("[{}](https://www.deezer.com/artist/{artist_id})", artist_id)
+                    }
+                    PopupTarget::Album { album_id, .. } => {
+                        format!("[{}](https://www.deezer.com/album/{album_id})", album_id)
+                    }
+                    PopupTarget::Playlist { playlist_id, .. } => {
+                        format!(
+                            "[{}](https://www.deezer.com/playlist/{playlist_id})",
+                            playlist_id
+                        )
+                    }
+                };
+                match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(&md)) {
+                    Ok(()) => {
+                        self.view.toast = Some(Toast::new(
+                            t().copied_to_clipboard.into(),
+                            Duration::from_secs(2),
+                        ));
+                    }
+                    Err(e) => {
+                        self.view.toast = Some(Toast::new(
+                            format!("Clipboard error: {e}"),
+                            Duration::from_secs(3),
+                        ));
+                    }
+                }
+                self.view.popup = None;
+                KeyAction::Continue
+            }
+            PopupAction::BanArtist => {
+                if let PopupTarget::Artist { artist_id, .. } = target {
+                    self.view.popup = None;
+                    return KeyAction::SendCommand(Command::BanArtist {
+                        artist_id: artist_id.clone(),
+                    });
+                }
+                KeyAction::Continue
+            }
+            PopupAction::BanTrack => {
+                if let PopupTarget::Track(track) = target {
+                    self.view.popup = None;
+                    return KeyAction::SendCommand(Command::BanTrack {
+                        track_id: track.track_id.clone(),
+                    });
+                }
                 KeyAction::Continue
             }
             PopupAction::TrackInfo => {

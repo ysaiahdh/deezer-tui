@@ -1,3 +1,6 @@
+#[cfg(test)]
+use std::sync::OnceLock;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -24,6 +27,27 @@ pub struct OfflineIndex {
     pub playlists: Vec<PlaylistDetail>,
 }
 
+#[cfg(test)]
+static TEST_DIR_OVERRIDE: OnceLock<std::sync::Mutex<Option<PathBuf>>> = OnceLock::new();
+
+#[cfg(test)]
+fn set_test_dir(dir: PathBuf) {
+    TEST_DIR_OVERRIDE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap()
+        .replace(dir);
+}
+
+#[cfg(test)]
+fn test_override_dir() -> Option<PathBuf> {
+    TEST_DIR_OVERRIDE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap()
+        .clone()
+}
+
 impl OfflineIndex {
     /// Directory where offline data is stored.
     pub fn dir() -> Option<PathBuf> {
@@ -37,6 +61,10 @@ impl OfflineIndex {
 
     /// Directory for audio files.
     fn tracks_dir() -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(d) = test_override_dir() {
+            return Some(d.join("offline").join("tracks"));
+        }
         Self::dir().map(|d| d.join("tracks"))
     }
 
@@ -199,5 +227,122 @@ impl OfflineIndex {
             .iter()
             .map(|t| t.track.track_id.clone())
             .collect()
+    }
+
+    /// Total size in bytes of the offline audio files on disk.
+    pub fn total_bytes(&self) -> u64 {
+        let Some(dir) = Self::tracks_dir() else {
+            return 0;
+        };
+        let mut total = 0u64;
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return total;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            if name.to_string_lossy().ends_with(".audio") {
+                if let Ok(meta) = entry.metadata() {
+                    total += meta.len();
+                }
+            }
+        }
+        total
+    }
+
+    /// Enforce a disk budget with an LRU eviction of the oldest audio files.
+    /// `limit` is the configured `offline_max_bytes`. Never fails hard: it just
+    /// trims what no longer fits, oldest first.
+    pub fn enforce_size_limit(&mut self, limit: u64) -> Result<(), DeezerError> {
+        let Some(dir) = Self::tracks_dir() else {
+            return Err(DeezerError::Api(
+                "Could not determine data directory".into(),
+            ));
+        };
+
+        // Track each offline track by its audio file mtime (oldest first).
+        let mut ranked: Vec<(std::time::SystemTime, String)> = self
+            .tracks
+            .iter()
+            .filter_map(|t| {
+                let id = t.track.track_id.clone();
+                let path = dir.join(format!("{id}.audio"));
+                match std::fs::metadata(&path) {
+                    Ok(m) => Some((m.modified().unwrap_or(std::time::UNIX_EPOCH), id)),
+                    Err(_) => None,
+                }
+            })
+            .collect();
+        ranked.sort_by_key(|entry| entry.0);
+
+        let mut total = self.total_bytes();
+        while total > limit && !ranked.is_empty() {
+            let (_, track_id) = ranked.remove(0);
+            self.remove_track(&track_id);
+            total = self.total_bytes();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn write_track(dir: &std::path::Path, id: &str) -> u64 {
+        let tracks = dir.join("offline").join("tracks");
+        let path = tracks.join(format!("{id}.audio"));
+        fs::write(&path, vec![0u8; 100]).unwrap();
+        std::fs::metadata(&path).unwrap().len()
+    }
+
+    #[test]
+    fn total_bytes_and_lru_eviction() {
+        let dir =
+            std::env::temp_dir().join(format!("deezer-tui-offline-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("offline").join("tracks")).unwrap();
+        set_test_dir(dir.clone());
+
+        // Two tracks, 100 bytes each.
+        let mut idx = OfflineIndex {
+            tracks: Vec::new(),
+            albums: Vec::new(),
+            playlists: Vec::new(),
+        };
+        for id in ["old", "new"] {
+            idx.tracks.push(OfflineTrack {
+                track: track(id),
+                quality: AudioQuality::Mp3_128,
+            });
+        }
+        let _ = write_track(&dir, "old");
+        let _ = write_track(&dir, "new");
+
+        assert_eq!(idx.total_bytes(), 200);
+        // Budget of 150 bytes evicts the oldest track.
+        idx.enforce_size_limit(150).unwrap();
+        assert_eq!(idx.tracks.len(), 1);
+        assert!(idx.has_track("new"));
+        assert_eq!(idx.total_bytes(), 100);
+    }
+
+    fn track(id: &str) -> TrackData {
+        TrackData {
+            track_id: id.into(),
+            title: id.to_string(),
+            artist: "A".into(),
+            album: "Album".into(),
+            duration: "3:00".into(),
+            album_picture: String::new(),
+            album_id: None,
+            artist_id: None,
+            direct_stream_url: None,
+            track_token: None,
+            md5_origin: String::new(),
+            fallback: None,
+            date_add: 0,
+        }
     }
 }

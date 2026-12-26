@@ -80,6 +80,7 @@ impl Daemon {
                 engine.play_queued();
                 self.track_generation += 1;
                 self.listen_logged_for = None;
+                self.stats_logged_for = None;
                 self.consecutive_skip_count = 0;
                 self.status_msg = None;
                 info!(gen = self.track_generation, track_id = %track.track_id, title = %track.title, "start_play_track: switched to queued track");
@@ -112,6 +113,7 @@ impl Daemon {
         self.track_generation += 1;
         let generation = self.track_generation;
         self.listen_logged_for = None;
+        self.stats_logged_for = None;
 
         info!(
             gen = generation,
@@ -852,6 +854,36 @@ impl Daemon {
         // Report play to Deezer once per track after ~30s — needed for the
         // track to show up under Favorites > Recently Played.
         self.maybe_log_listen();
+
+        // Mini Wrapped: log the listening session locally once per track after
+        // 30 s or 50 % of its duration (whichever comes first).
+        if let Ok(state) = self.player_state.lock() {
+            if state.status == PlaybackStatus::Playing {
+                let pos = state.position_secs;
+                let dur = state.duration_secs;
+                let track = state.current_track.clone();
+                if let Some(t) = &track {
+                    let threshold = dur / 2;
+                    if dur > 0
+                        && (pos >= 30 || pos >= threshold)
+                        && self
+                            .stats_logged_for
+                            .as_ref()
+                            .is_none_or(|id| id != &t.track_id)
+                    {
+                        let listened = pos.min(dur);
+                        self.stats_logged_for = Some(t.track_id.clone());
+                        debug!(
+                            track_id = %t.track_id,
+                            listened_secs = listened,
+                            "stats: recording local listening"
+                        );
+                        self.stats_log.record_play(t, listened);
+                        self.stats_dirty.set(true);
+                    }
+                }
+            }
+        }
 
         self.maybe_prefetch_next();
         self.maybe_queue_gapless();

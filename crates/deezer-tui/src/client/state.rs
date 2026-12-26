@@ -1,12 +1,26 @@
 use std::sync::Arc;
 
+use deezer_core::stats::StatsSummary;
+
 use super::*;
+
+/// Media info for the focused row (tracks and albums).
+pub struct FocusedMedia {
+    pub title: String,
+    pub artist: String,
+    pub url: String,
+    /// Track id when the focused row is a track (used to seed a radio).
+    pub track_id: Option<String>,
+    /// Artist id when the focused row is an artist (used to seed a radio).
+    pub artist_id: Option<String>,
+}
 
 /// View state used by UI rendering functions.
 /// Combines daemon snapshot with local client-only state.
 pub struct ViewState {
     // From daemon snapshot
     pub screen: Screen,
+    pub stats_summary: StatsSummary,
     pub active_tab: ActiveTab,
     pub status: PlaybackStatus,
     pub current_track: Option<TrackData>,
@@ -276,6 +290,7 @@ impl ViewState {
         let default_playlist_sort = PlaylistSort::from_config(config.sort_order);
         Self {
             screen: snap.screen,
+            stats_summary: snap.stats_summary.clone(),
             active_tab: snap.active_tab,
             status: snap.status,
             current_track: snap.current_track.clone(),
@@ -669,14 +684,13 @@ impl ViewState {
     /// Returns true if the current overlay is a navigation overlay (or None).
     /// Used to decide whether to sync from daemon nav state.
     pub(super) fn is_nav_or_none_overlay(&self) -> bool {
-        match &self.overlay {
-            None => true,
-            Some(Overlay::ArtistDetail)
-            | Some(Overlay::AlbumDetail { .. })
-            | Some(Overlay::PlaylistDetail { .. })
-            | Some(Overlay::GenreDetail { .. }) => true,
-            _ => false,
-        }
+        matches!(
+            &self.overlay,
+            None | Some(Overlay::ArtistDetail)
+                | Some(Overlay::AlbumDetail { .. })
+                | Some(Overlay::PlaylistDetail { .. })
+                | Some(Overlay::GenreDetail { .. }),
+        )
     }
 
     /// Update from a new daemon snapshot, preserving local-only state.
@@ -1093,6 +1107,201 @@ impl ViewState {
         self.offline_playlists_filtered()
             .get(self.offline_list_selected())
             .copied()
+    }
+
+    /// Media info for the focused row: a track (full metadata) or an album
+    /// (id only, title/artist from the display columns). Used by the `c` / `C`
+    /// clipboard shortcuts and the context-menu copy actions.
+    pub fn focused_media(&self) -> Option<FocusedMedia> {
+        // Overlays first: album detail, artist top tracks, playlist detail,
+        // waiting list — reuse the same focused-row logic as likes.
+        if let Some(ref overlay) = self.overlay {
+            match overlay {
+                Overlay::AlbumDetail { .. } => {
+                    if let Some(detail) = self.album_detail.as_ref() {
+                        if let Some(track) = detail.tracks.get(self.album_detail_selected) {
+                            return Some(FocusedMedia {
+                                title: track.title.clone(),
+                                artist: track.artist.clone(),
+                                url: deezer_core::export_import::track_url(&track.track_id),
+                                track_id: Some(track.track_id.clone()),
+                                artist_id: track.artist_id.clone(),
+                            });
+                        }
+                    }
+                }
+                Overlay::ArtistDetail => {
+                    if self.artist_detail_sub_tab == ArtistSubTab::TopTracks {
+                        if let Some(detail) = self.artist_detail.as_ref() {
+                            if let Some(track) = detail.top_tracks.get(self.artist_detail_selected)
+                            {
+                                return Some(FocusedMedia {
+                                    title: track.title.clone(),
+                                    artist: track.artist.clone(),
+                                    url: deezer_core::export_import::track_url(&track.track_id),
+                                    track_id: Some(track.track_id.clone()),
+                                    artist_id: track.artist_id.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+                Overlay::PlaylistDetail { selected } => {
+                    if let Some((_, track)) = self.playlist_detail_tracks_filtered().get(*selected)
+                    {
+                        return Some(FocusedMedia {
+                            title: track.title.clone(),
+                            artist: track.artist.clone(),
+                            url: deezer_core::export_import::track_url(&track.track_id),
+                            track_id: Some(track.track_id.clone()),
+                            artist_id: track.artist_id.clone(),
+                        });
+                    }
+                }
+                Overlay::WaitingList { selected } => {
+                    if let Some(track) = self.queue.get(*selected) {
+                        return Some(FocusedMedia {
+                            title: track.title.clone(),
+                            artist: track.artist.clone(),
+                            url: deezer_core::export_import::track_url(&track.track_id),
+                            track_id: Some(track.track_id.clone()),
+                            artist_id: track.artist_id.clone(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if self.screen != Screen::Main || self.overlay.is_some() || self.popup.is_some() {
+            return None;
+        }
+
+        match self.active_tab {
+            ActiveTab::Search => {
+                let selected = self.search_selected;
+                let item = self.search_display.get(selected)?;
+                if let Some(track) = &item.track {
+                    return Some(FocusedMedia {
+                        title: track.title.clone(),
+                        artist: track.artist.clone(),
+                        url: deezer_core::export_import::track_url(&track.track_id),
+                        track_id: Some(track.track_id.clone()),
+                        artist_id: track.artist_id.clone(),
+                    });
+                }
+                if item.kind() == ItemKind::Album && item.album_id.is_some() {
+                    return Some(FocusedMedia {
+                        title: item.col1.clone(),
+                        artist: item.col2.clone(),
+                        url: deezer_core::export_import::album_url(
+                            item.album_id.as_deref().unwrap(),
+                        ),
+                        track_id: None,
+                        artist_id: None,
+                    });
+                }
+                if item.kind() == ItemKind::Artist && item.artist_id.is_some() {
+                    return Some(FocusedMedia {
+                        title: item.col1.clone(),
+                        artist: String::new(),
+                        url: deezer_core::export_import::artist_url(
+                            item.artist_id.as_deref().unwrap(),
+                        ),
+                        track_id: None,
+                        artist_id: item.artist_id.clone(),
+                    });
+                }
+                None
+            }
+            ActiveTab::Favorites => {
+                let selected = if self.favorites_filter_active() {
+                    self.favorites_filter_selected
+                } else {
+                    self.favorites_selected
+                };
+                let items: Vec<_> = if self.favorites_filter_active() {
+                    self.favorites_filtered.iter().map(|(_, i)| i).collect()
+                } else {
+                    self.favorites_display.iter().collect()
+                };
+                let Some(item) = items.get(selected) else {
+                    return None;
+                };
+                if let Some(track) = &item.track {
+                    return Some(FocusedMedia {
+                        title: track.title.clone(),
+                        artist: track.artist.clone(),
+                        url: deezer_core::export_import::track_url(&track.track_id),
+                        track_id: Some(track.track_id.clone()),
+                        artist_id: track.artist_id.clone(),
+                    });
+                }
+                if item.kind() == ItemKind::Album && item.album_id.is_some() {
+                    return Some(FocusedMedia {
+                        title: item.col1.clone(),
+                        artist: item.col2.clone(),
+                        url: deezer_core::export_import::album_url(
+                            item.album_id.as_deref().unwrap(),
+                        ),
+                        track_id: None,
+                        artist_id: None,
+                    });
+                }
+                if item.kind() == ItemKind::Artist && item.artist_id.is_some() {
+                    return Some(FocusedMedia {
+                        title: item.col1.clone(),
+                        artist: String::new(),
+                        url: deezer_core::export_import::artist_url(
+                            item.artist_id.as_deref().unwrap(),
+                        ),
+                        track_id: None,
+                        artist_id: item.artist_id.clone(),
+                    });
+                }
+                None
+            }
+            ActiveTab::Downloads => match self.offline_category {
+                OfflineCategory::Tracks => {
+                    let selected = if self.offline_filter_active() {
+                        self.offline_filter_selected
+                    } else {
+                        self.offline_list_selected()
+                    };
+                    let filtered = self.offline_tracks_filtered();
+                    let Some((_, ot)) = filtered.get(selected) else {
+                        return None;
+                    };
+                    Some(FocusedMedia {
+                        title: ot.track.title.clone(),
+                        artist: ot.track.artist.clone(),
+                        url: deezer_core::export_import::track_url(&ot.track.track_id),
+                        track_id: Some(ot.track.track_id.clone()),
+                        artist_id: ot.track.artist_id.clone(),
+                    })
+                }
+                OfflineCategory::Albums => {
+                    let selected = if self.offline_filter_active() {
+                        self.offline_filter_selected
+                    } else {
+                        self.offline_list_selected()
+                    };
+                    let filtered = self.offline_albums_filtered();
+                    let Some((_, album)) = filtered.get(selected) else {
+                        return None;
+                    };
+                    Some(FocusedMedia {
+                        title: album.title.clone(),
+                        artist: album.artist.clone(),
+                        url: deezer_core::export_import::album_url(&album.album_id),
+                        track_id: None,
+                        artist_id: None,
+                    })
+                }
+                OfflineCategory::Playlists => None,
+            },
+            _ => None,
+        }
     }
 
     /// Tracks of the album/playlist shown in the detail modal, matching its own

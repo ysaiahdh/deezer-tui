@@ -29,6 +29,7 @@ use deezer_core::player::fx::{AudioFxSettings, FxHandle};
 use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, PlayerState, RepeatMode};
 use deezer_core::player::stream::StreamReader;
+use deezer_core::stats::StatsSummary;
 use deezer_core::Config;
 use deezer_core::SleepTimerMode;
 
@@ -142,6 +143,16 @@ enum AsyncResult {
         seed_id: String,
         tracks: Vec<TrackData>,
     },
+    /// A seed track resolved from an artist (radio-from-artist).
+    SeedTrackReady {
+        seed_id: String,
+    },
+    /// Playlist import succeeded; tracks are in Deezer order.
+    ImportedTracks(Vec<TrackData>),
+    /// Playlist import failed.
+    ImportError(String),
+    /// Auto-sync of user playlists at launch (offline_auto_sync).
+    AutoSyncPlaylists(Vec<String>),
     FlowReady(Vec<TrackData>),
     FlowError(String),
     AlbumDetailReady(AlbumDetail),
@@ -355,6 +366,16 @@ pub struct Daemon {
     // Reset on every new track start so each play is logged exactly once.
     listen_logged_for: Option<String>,
 
+    // Mini Wrapped: track ID already recorded in the local stats log.
+    stats_logged_for: Option<String>,
+
+    // Mini Wrapped local listening statistics
+    stats_log: deezer_core::stats::StatsLog,
+    /// Cached summary sent in snapshots; recomputed when `stats_dirty`.
+    stats_summary: std::cell::RefCell<Option<StatsSummary>>,
+    /// Set to true after each recorded play so the next snapshot refreshes.
+    stats_dirty: std::cell::Cell<bool>,
+
     // MPRIS D-Bus server (Linux desktops only). Lets media keys / now-playing
     // widgets control playback. `None` if D-Bus is unavailable.
     #[cfg(target_os = "linux")]
@@ -543,6 +564,11 @@ impl Daemon {
             lyrics: None,
             visualizer_enabled: false,
             fft_magnitudes: Vec::new(),
+            stats_logged_for: None,
+
+            stats_log: deezer_core::stats::StatsLog::new(),
+            stats_summary: std::cell::RefCell::new(None),
+            stats_dirty: std::cell::Cell::new(true),
             prefetch: None,
             flow_active: false,
             sleep_timer_deadline,
@@ -562,6 +588,44 @@ impl Daemon {
 
     /// Run the daemon: listen for client connections and process commands.
     pub async fn run(&mut self) -> Result<()> {
+        // Silent update check: once per day, compare the running version with
+        // the latest GitHub release and surface a toast when newer.
+        if !self.config.skip_update_check {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if (now as i64) - self.config.last_update_check >= 24 * 60 * 60 {
+                // Surface a toast only when a newer release exists.
+                let remote = crate::release_notes::latest_remote_version().await;
+                if let Some(version) = remote {
+                    if crate::release_notes::is_newer_version(env!("CARGO_PKG_VERSION"), &version) {
+                        self.status_msg = Some(format!("{} {}", t().update_available, version));
+                    }
+                }
+                let _ = Config::update(|c| c.last_update_check = now as i64);
+            }
+        }
+
+        // Offline advanced: auto-sync of user playlists at launch.
+        if self.config.offline_auto_sync && !self.is_offline && self.config.arl.is_some() {
+            let client = Arc::clone(&self.client);
+            let tx = self.async_tx.clone();
+            tokio::spawn(async move {
+                let client = client.lock().await;
+                match client.get_playlists().await {
+                    Ok(items) => {
+                        let ids: Vec<String> =
+                            items.iter().filter_map(|i| i.playlist_id.clone()).collect();
+                        let _ = tx.send(AsyncResult::AutoSyncPlaylists(ids));
+                    }
+                    Err(e) => {
+                        debug!(err = %e, "auto-sync of playlists failed");
+                    }
+                }
+            });
+        }
+
         let sock_path = socket_path();
 
         // Unix: replaces a stale socket file. Windows: claims the named pipe,

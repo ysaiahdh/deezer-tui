@@ -315,6 +315,15 @@ impl Daemon {
                     self.status_msg = Some(t().fmt_error(t().status_dislike_error, &err));
                 }
                 AsyncResult::MixReady(tracks) => {
+                    // Filter out banned titles and artists from recommendations.
+                    let blocklist = deezer_core::blocklist::Blocklist::load();
+                    let tracks: Vec<TrackData> = tracks
+                        .into_iter()
+                        .filter(|t| {
+                            !blocklist.is_banned_track(&t.track_id)
+                                && !blocklist.is_banned_artist(t.artist_id.as_deref().unwrap_or(""))
+                        })
+                        .collect();
                     if tracks.is_empty() {
                         self.status_msg = Some(t().status_no_mix_tracks.into());
                     } else {
@@ -349,10 +358,44 @@ impl Daemon {
                         self.status_msg = Some(t().fmt_mix_tracks(appended));
                     }
                 }
+                AsyncResult::SeedTrackReady { seed_id } => {
+                    // Seed the smart radio with one of the artist's top tracks.
+                    self.start_mix(seed_id);
+                }
+                AsyncResult::ImportedTracks(tracks) => {
+                    let count = tracks.len();
+                    if let Ok(mut state) = self.player_state.lock() {
+                        state.queue = tracks;
+                        state.queue_index = 0;
+                    }
+                    self.status_msg = Some(format!(
+                        "{} {}",
+                        t().imported_tracks.replace("{n}", &count.to_string()),
+                        t().imported_into_queue
+                    ));
+                }
+                AsyncResult::ImportError(err) => {
+                    self.status_msg = Some(t().fmt_error(t().import_playlist_error, &err));
+                }
+                AsyncResult::AutoSyncPlaylists(ids) => {
+                    for id in ids {
+                        self.start_download_playlist_offline(id);
+                    }
+                    self.status_msg = Some(t().offline_syncing.into());
+                }
                 AsyncResult::MixError(err) => {
                     self.status_msg = Some(t().fmt_error(t().status_mix_error, &err));
                 }
                 AsyncResult::FlowReady(tracks) => {
+                    // Filter out banned titles and artists from recommendations.
+                    let blocklist = deezer_core::blocklist::Blocklist::load();
+                    let tracks: Vec<TrackData> = tracks
+                        .into_iter()
+                        .filter(|t| {
+                            !blocklist.is_banned_track(&t.track_id)
+                                && !blocklist.is_banned_artist(t.artist_id.as_deref().unwrap_or(""))
+                        })
+                        .collect();
                     if tracks.is_empty() {
                         self.status_msg = Some(t().status_no_flow_tracks.into());
                     } else if self.flow_active {

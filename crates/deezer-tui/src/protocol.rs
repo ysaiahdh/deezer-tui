@@ -10,10 +10,12 @@ use deezer_core::api::models::{
     AlbumDetail, ArtistDetail, ArtistSubTab, AudioQuality, DisplayItem, GenreDetail, PlaylistData,
     PlaylistDetail, TrackData,
 };
+use deezer_core::export_import::ExportFormat;
 use deezer_core::offline::OfflineTrack;
 use deezer_core::player::eq::EqSettings;
 use deezer_core::player::lyrics::Lyrics;
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
+use deezer_core::stats::StatsSummary;
 use deezer_core::SleepTimerMode;
 
 /// Playback audio settings edited from the Audio popup (persisted in config).
@@ -274,6 +276,29 @@ pub enum Command {
     SetSleepTimer { mode: Option<SleepTimerMode> },
     /// Graceful shutdown — daemon exits.
     Shutdown,
+    /// Start a smart radio seeded by an artist (fetches their top tracks).
+    StartRadioFromArtist { artist_id: String },
+    /// Switch to a saved profile (re-authenticates with its ARL).
+    SwitchProfile { index: usize },
+    /// Show the local statistics screen (Mini Wrapped).
+    ShowStats,
+    /// Return from the statistics screen to the main screen.
+    ShowMain,
+    /// Export a playlist to M3U, CSV or JSON.
+    ExportPlaylist {
+        playlist_id: String,
+        format: ExportFormat,
+    },
+    /// Import a playlist file (M3U/CSV/JSON) into the play queue.
+    ImportPlaylistFile { path: String },
+    /// Ban an artist from recommendations (Flow / Mix).
+    BanArtist { artist_id: String },
+    /// Ban a track from recommendations (Flow / Mix).
+    BanTrack { track_id: String },
+    /// Toggle offline auto-sync of playlists.
+    ToggleOfflineAutoSync,
+    /// Switch to the next saved profile (re-authenticates with its ARL).
+    CycleProfile,
 }
 
 /// What to reload after dropping the API cache (`Command::InvalidateCache`).
@@ -356,6 +381,7 @@ pub enum Screen {
     #[default]
     Login,
     Main,
+    Stats,
 }
 
 /// Active tab in main view.
@@ -661,6 +687,10 @@ pub struct DaemonSnapshot {
     #[serde(default)]
     pub sleep_timer_remaining_secs: Option<u64>,
 
+    // Mini Wrapped stats (local listening history)
+    #[serde(default = "default_stats_summary")]
+    pub stats_summary: StatsSummary,
+
     // UI hints
     #[serde(default)]
     pub status_msg: Option<String>,
@@ -672,6 +702,14 @@ pub struct DaemonSnapshot {
     pub user_name: Option<String>,
     #[serde(default)]
     pub is_offline: bool,
+}
+
+fn default_stats_summary() -> StatsSummary {
+    StatsSummary {
+        top_artists: Vec::new(),
+        top_songs_month: Vec::new(),
+        total_secs: 0,
+    }
 }
 
 fn default_volume() -> f32 {
@@ -742,6 +780,7 @@ impl Default for DaemonSnapshot {
             genre_detail_loading: false,
             nav_overlay: None,
             nav_overlay_stack: Vec::new(),
+            stats_summary: StatsSummary::default(),
             status_msg: None,
             login_error: None,
             login_loading: false,

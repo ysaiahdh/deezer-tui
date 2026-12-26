@@ -226,6 +226,7 @@ impl Daemon {
         self.track_generation += 1;
         let generation = self.track_generation;
         self.listen_logged_for = None;
+        self.stats_logged_for = None;
 
         if let Ok(mut state) = self.player_state.lock() {
             state.status = PlaybackStatus::Loading;

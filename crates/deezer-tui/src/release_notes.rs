@@ -95,6 +95,37 @@ fn seen_path() -> Option<PathBuf> {
     Config::dir().map(|d| d.join("last_version"))
 }
 
+/// Latest version published on GitHub (best-effort, non-intrusive check).
+pub async fn latest_remote_version() -> Option<String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .get("https://api.github.com/repos/Tatayoyoh/deezer-tui/releases/latest")
+        .header("User-Agent", "deezer-tui-update-check")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    let value: serde_json::Value = resp.json().await.ok()?;
+    let tag = value.get("tag_name")?.as_str()?.trim().to_string();
+    Some(tag)
+}
+
+/// Whether `remote` is newer than `local` (simple tuple comparison).
+pub fn is_newer_version(local: &str, remote: &str) -> bool {
+    let parse = |s: &str| -> Option<(u32, u32, u32)> {
+        let mut parts = s.trim().trim_start_matches("v").split('.');
+        Some((
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ))
+    };
+    match (parse(local), parse(remote)) {
+        (Some(l), Some(r)) => r > l,
+        _ => false,
+    }
+}
+
 /// Version recorded by the last launch, if any.
 pub fn last_seen_version() -> Option<String> {
     let seen = fs::read_to_string(seen_path()?).ok()?;

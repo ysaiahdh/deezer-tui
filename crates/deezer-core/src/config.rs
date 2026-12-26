@@ -12,6 +12,23 @@ const APP_ORGANIZATION: &str = "deezer-tui";
 const APP_NAME: &str = "deezer-tui";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    /// Display name of the saved account.
+    pub name: String,
+    /// ARL token of the account (stored locally with the config).
+    pub arl: Option<String>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            arl: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub arl: Option<String>,
@@ -77,6 +94,22 @@ pub struct Config {
     /// - `EndOfTrack`: stop at the end of the current track (with fade-out).
     #[serde(default)]
     pub sleep_timer: Option<SleepTimerMode>,
+    /// Auto-download the user's playlists at launch when online.
+    #[serde(default)]
+    pub offline_auto_sync: bool,
+    /// Disk budget for offline audio files; oldest tracks are evicted (LRU)
+    /// with `enforce_size_limit()` once exceeded.
+    #[serde(default = "default_offline_max_bytes")]
+    pub offline_max_bytes: u64,
+    /// Saved accounts for multi-profile switching.
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+    /// Index of the active profile in `profiles`.
+    #[serde(default = "default_active_profile")]
+    pub active_profile: usize,
+    /// Unix timestamp (seconds) of the last update check; 0 = never checked.
+    #[serde(default)]
+    pub last_update_check: i64,
 }
 
 /// Sleep timer mode.
@@ -154,6 +187,14 @@ fn default_backoff_max() -> u64 {
     30
 }
 
+fn default_offline_max_bytes() -> u64 {
+    2 * 1024 * 1024 * 1024 // 2 GiB
+}
+
+fn default_active_profile() -> usize {
+    0
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -178,6 +219,11 @@ impl Default for Config {
             cdn_backoff_secs: default_backoff_max(),
             low_data: false,
             sleep_timer: None,
+            offline_auto_sync: false,
+            offline_max_bytes: default_offline_max_bytes(),
+            profiles: Vec::new(),
+            active_profile: default_active_profile(),
+            last_update_check: 0,
         }
     }
 }

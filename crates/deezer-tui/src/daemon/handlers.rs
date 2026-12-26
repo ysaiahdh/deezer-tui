@@ -1,3 +1,7 @@
+use std::fs;
+
+use deezer_core::config::Profile;
+
 use super::*;
 
 impl Daemon {
@@ -113,6 +117,26 @@ impl Daemon {
             Command::Login { arl } => {
                 self.config.arl = Some(arl.clone());
                 let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                // Multi-profile bookkeeping: keep the ARL in the active slot.
+                let mut profiles = self.config.profiles.clone();
+                let mut active = self
+                    .config
+                    .active_profile
+                    .min(profiles.len().saturating_sub(1));
+                if profiles.is_empty() {
+                    profiles.push(Profile {
+                        name: "Profil 1".into(),
+                        arl: Some(arl.clone()),
+                    });
+                    active = 0;
+                } else if profiles[active].arl.as_deref() != Some(arl.as_str()) {
+                    profiles[active].arl = Some(arl.clone());
+                }
+                let _ = Config::update(|c| {
+                    c.arl = Some(arl.clone());
+                    c.profiles = profiles;
+                    c.active_profile = active;
+                });
                 self.start_login(arl);
             }
             Command::Search { query } => {
@@ -737,6 +761,100 @@ impl Daemon {
                 let _ = self.offline_index.save();
                 self.status_msg = Some(t().status_removed_offline.into());
             }
+            Command::ExportPlaylist {
+                playlist_id,
+                format,
+            } => {
+                let playlist = self
+                    .offline_index
+                    .playlists
+                    .iter()
+                    .find(|p| p.playlist_id == *playlist_id);
+                let Some(playlist) = playlist else {
+                    self.status_msg = Some(format!(
+                        "{} {}: {}",
+                        t().export_playlist,
+                        playlist_id,
+                        t().no_offline_playlist
+                    ));
+                    return;
+                };
+                let content = match format {
+                    deezer_core::export_import::ExportFormat::M3U => {
+                        deezer_core::export_import::export_m3u(&playlist.tracks)
+                    }
+                    deezer_core::export_import::ExportFormat::Csv => {
+                        deezer_core::export_import::export_csv(&playlist.tracks)
+                    }
+                    deezer_core::export_import::ExportFormat::Json => {
+                        deezer_core::export_import::export_json(&playlist.tracks)
+                    }
+                };
+                let dir = Config::data_dir()
+                    .map(|d| d.join("exports"))
+                    .unwrap_or_else(std::env::temp_dir);
+                let _ = fs::create_dir_all(&dir);
+                let mut safe_name = String::new();
+                for c in playlist.title.chars() {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        safe_name.push(c);
+                    }
+                }
+                if safe_name.is_empty() {
+                    safe_name = "playlist".to_string();
+                }
+                let ext = match format {
+                    deezer_core::export_import::ExportFormat::M3U => "m3u",
+                    deezer_core::export_import::ExportFormat::Csv => "csv",
+                    deezer_core::export_import::ExportFormat::Json => "json",
+                };
+                let path = dir.join(format!("{safe_name}.{ext}"));
+                if let Err(e) = fs::write(&path, content.as_bytes()) {
+                    self.status_msg = Some(t().export_error.replace("{e}", &e.to_string()));
+                } else {
+                    self.status_msg = Some(format!("{} {}", t().export_playlist, path.display()));
+                }
+            }
+            Command::ImportPlaylistFile { path: file_path } => {
+                let text = match fs::read_to_string(file_path.as_str()) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        self.status_msg =
+                            Some(format!("{} {}: {}", t().import_playlist, file_path, e));
+                        return;
+                    }
+                };
+                let format = match deezer_core::export_import::detect_format(file_path.as_ref()) {
+                    Some(f) => f,
+                    None => {
+                        self.status_msg = Some(format!(
+                            "{} {}: unsupported format",
+                            t().import_playlist,
+                            file_path
+                        ));
+                        return;
+                    }
+                };
+                let ids = deezer_core::export_import::import_track_ids(&text, format);
+                if ids.is_empty() {
+                    self.status_msg = Some(t().imported_tracks.replace("{n}", "0"));
+                    return;
+                }
+                let tx = self.async_tx.clone();
+                let client = Arc::clone(&self.client);
+                tokio::spawn(async move {
+                    let client = client.lock().await;
+                    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+                    match client.get_tracks(&refs).await {
+                        Ok(tracks) => {
+                            let _ = tx.send(AsyncResult::ImportedTracks(tracks));
+                        }
+                        Err(e) => {
+                            let _ = tx.send(AsyncResult::ImportError(e.to_string()));
+                        }
+                    }
+                });
+            }
             Command::PlayFromOffline { index } => {
                 let tracks: Vec<TrackData> = self
                     .offline_index
@@ -837,6 +955,89 @@ impl Daemon {
             }
             Command::Shutdown => {
                 // Handled in the main loop
+            }
+            Command::ShowStats => {
+                self.screen = Screen::Stats;
+            }
+            Command::ShowMain => {
+                self.screen = Screen::Main;
+            }
+            Command::StartRadioFromArtist { artist_id } => {
+                // Resolve one of the artist's top tracks, then seed the smart
+                // radio with it (same machinery as StartMix).
+                let client = Arc::clone(&self.client);
+                let tx = self.async_tx.clone();
+                tokio::spawn(async move {
+                    let client = client.lock().await;
+                    match client.get_artist_detail(&artist_id).await {
+                        Ok(detail) => {
+                            if let Some(first) = detail.top_tracks.first() {
+                                let _ = tx.send(AsyncResult::SeedTrackReady {
+                                    seed_id: first.track_id.clone(),
+                                });
+                            } else {
+                                let _ = tx
+                                    .send(AsyncResult::MixError("Artist has no top tracks".into()));
+                            }
+                        }
+                        Err(e) => {
+                            let _ = tx.send(AsyncResult::MixError(e.to_string()));
+                        }
+                    }
+                });
+            }
+            Command::CycleProfile => {
+                let n = self.config.profiles.len();
+                if n == 0 {
+                    self.status_msg = Some(t().no_profiles.into());
+                    return;
+                }
+                let idx = (self.config.active_profile + 1) % n;
+                let arl = self.config.profiles[idx].arl.clone();
+                if let Some(arl) = arl {
+                    self.config.arl = Some(arl.clone());
+                    let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                    self.start_login(arl);
+                }
+            }
+            Command::ToggleOfflineAutoSync => {
+                let _ = Config::update(|c| c.offline_auto_sync = !c.offline_auto_sync);
+                self.config.offline_auto_sync = !self.config.offline_auto_sync;
+                self.status_msg = Some(if self.config.offline_auto_sync {
+                    t().offline_auto_sync_on.into()
+                } else {
+                    t().offline_auto_sync_off.into()
+                });
+            }
+            Command::BanArtist { artist_id } => {
+                let mut blocklist = deezer_core::blocklist::Blocklist::load();
+                if blocklist.ban_artist(&artist_id) {
+                    self.status_msg = Some(t().artist_banned.replace("{id}", &artist_id));
+                } else {
+                    self.status_msg = Some(t().ban_artist.into());
+                }
+            }
+            Command::BanTrack { track_id } => {
+                let mut blocklist = deezer_core::blocklist::Blocklist::load();
+                if blocklist.ban_track(&track_id) {
+                    self.status_msg = Some(t().track_banned.replace("{id}", &track_id));
+                } else {
+                    self.status_msg = Some(t().ban_track.into());
+                }
+            }
+            Command::SwitchProfile { index } => {
+                if index >= self.config.profiles.len() {
+                    self.status_msg = Some(t().no_profiles.into());
+                    return;
+                }
+                let profile = self.config.profiles[index].clone();
+                if let Some(arl) = profile.arl.clone() {
+                    self.config.arl = Some(arl.clone());
+                    let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                    self.start_login(arl);
+                } else {
+                    self.status_msg = Some(t().no_profiles.into());
+                }
             }
         }
     }
@@ -947,6 +1148,16 @@ impl Daemon {
                     } else {
                         None
                     }
+                }
+            },
+            stats_summary: {
+                if self.stats_dirty.get() {
+                    let fresh = deezer_core::stats::StatsLog::new().summary();
+                    self.stats_dirty.set(false);
+                    *self.stats_summary.borrow_mut() = Some(fresh.clone());
+                    fresh
+                } else {
+                    self.stats_summary.borrow().clone().unwrap_or_default()
                 }
             },
             status_msg: self.status_msg.clone(),

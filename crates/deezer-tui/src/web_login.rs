@@ -31,7 +31,26 @@ const MIME_TYPE: &str = "x-scheme-handler/deezer";
 pub fn login_via_browser() -> Result<Option<String>> {
     let auth_file = temp_auth_file_path();
 
-    // Clean up any stale auth file
+    // Refuse to run when another instance already owns the auth file (local
+    // resource busy): print a clear message instead of waiting forever.
+    let _lock = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&auth_file)
+    {
+        Ok(_guard) => Some(_guard),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            println!("  Une autre instance de connexion Deezer est en cours...");
+            println!("  Annulez-la avant de recommencer.");
+            return Ok(None);
+        }
+        Err(e) => {
+            anyhow::bail!("Could not create the login lock file: {e}");
+        }
+    };
+
+    // Clean up any stale auth file left by a crashed previous run.
     let _ = fs::remove_file(&auth_file);
 
     // Set up the URI handler

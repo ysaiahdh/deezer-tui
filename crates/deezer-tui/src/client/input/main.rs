@@ -29,6 +29,25 @@ impl Client {
             return KeyAction::Detach;
         }
 
+        // c / C: copy Deezer URL or Markdown link of the focused item.
+        if self.view.screen == Screen::Main
+            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && !self.view.is_text_input_active()
+        {
+            if key.code == KeyCode::Char('c') || key.code == KeyCode::Char('C') {
+                let markdown = key.code == KeyCode::Char('C');
+                return self.copy_focused(markdown);
+            }
+        }
+
+        // Ctrl+Shift+S: show the Mini Wrapped statistics screen.
+        if key.code == KeyCode::Char('s')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+        {
+            return KeyAction::SendCommand(Command::ShowStats);
+        }
+
         let popup_typing = self
             .view
             .popup
@@ -167,7 +186,16 @@ impl Client {
         match self.view.screen {
             Screen::Login => self.handle_login_key(key),
             Screen::Main => self.handle_main_key(key),
+            Screen::Stats => self.handle_stats_key(key),
         }
+    }
+
+    fn handle_stats_key(&mut self, key: KeyEvent) -> KeyAction {
+        // Esc returns to the main screen.
+        if key.code == KeyCode::Esc {
+            return KeyAction::SendCommand(Command::ShowMain);
+        }
+        KeyAction::Continue
     }
 
     fn handle_login_key(&mut self, key: KeyEvent) -> KeyAction {
@@ -681,10 +709,28 @@ impl Client {
                 KeyAction::Continue
             }
 
-            // Refresh the current favorites category from Deezer
+            // Refresh the current favorites category from Deezer (Favorites tab)
+            // or start a radio from the focused track/artist elsewhere.
             KeyCode::Char('R') => {
                 if self.view.active_tab == ActiveTab::Favorites {
                     return KeyAction::SendCommand(Command::RefreshFavorites);
+                }
+                let media = self.view.focused_media();
+                match (
+                    media.as_ref().and_then(|m| m.track_id.as_ref()),
+                    media.as_ref().and_then(|a| a.artist_id.as_ref()),
+                ) {
+                    (Some(track_id), _) => {
+                        return KeyAction::SendCommand(Command::StartMix {
+                            track_id: track_id.clone(),
+                        });
+                    }
+                    (_, Some(artist_id)) => {
+                        return KeyAction::SendCommand(Command::StartRadioFromArtist {
+                            artist_id: artist_id.clone(),
+                        });
+                    }
+                    _ => {}
                 }
                 KeyAction::Continue
             }

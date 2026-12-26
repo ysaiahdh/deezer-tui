@@ -36,6 +36,10 @@ pub enum PopupAction {
     AddToQueue,
     MixFromTrack,
     Share,
+    CopyUrl,
+    CopyMarkdown,
+    BanArtist,
+    BanTrack,
     TrackInfo,
     ViewAlbum,
     ViewArtist,
@@ -169,6 +173,11 @@ impl PopupMenu {
                 is_header: false,
             },
             PopupMenuItem {
+                label: s.ban_track.into(),
+                action: PopupAction::BanTrack,
+                is_header: false,
+            },
+            PopupMenuItem {
                 label: s.menu_playback.into(),
                 action: PopupAction::Header,
                 is_header: true,
@@ -206,6 +215,21 @@ impl PopupMenu {
             PopupMenuItem {
                 label: s.share.into(),
                 action: PopupAction::Share,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: s.copy_url.into(),
+                action: PopupAction::CopyUrl,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: s.copy_markdown.into(),
+                action: PopupAction::CopyMarkdown,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: s.start_radio_track.into(),
+                action: PopupAction::MixFromTrack,
                 is_header: false,
             },
             PopupMenuItem {
@@ -435,6 +459,16 @@ impl PopupMenu {
                 command: Some(Command::ShuffleFavorites),
             },
             CommandPaletteItem {
+                label: s.offline_syncing.into(),
+                shortcut: " (toggle)".into(),
+                command: Some(Command::ToggleOfflineAutoSync),
+            },
+            CommandPaletteItem {
+                label: s.switch_profile.into(),
+                shortcut: " (cycle)".into(),
+                command: Some(Command::CycleProfile),
+            },
+            CommandPaletteItem {
                 label: s.refresh_favorites.into(),
                 shortcut: " R ".into(),
                 command: Some(Command::RefreshFavorites),
@@ -580,6 +614,11 @@ impl PopupMenu {
             PopupMenuItem {
                 label: s.track_artist.into(),
                 action: PopupAction::ViewArtist,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: s.ban_artist.into(),
+                action: PopupAction::BanArtist,
                 is_header: false,
             },
         ];

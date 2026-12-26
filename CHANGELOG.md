@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Mini Wrapped : stats locales d'écoute (artistes et titres préférés, temps total) accessibles avec Ctrl+Shift+S
+- Raccourcis `c` / `C` : copier l'URL Deezer ou le lien Markdown `[Artiste - Titre](url)` du morceau/album sélectionné dans le presse-papiers
+- R (ailleurs que dans Favoris) : lancer une radio depuis le titre ou l'artiste sélectionné
+- Actions du menu contextuel : copier l'URL, copier le Markdown, bloquer un titre ou un artiste des recommandations Flow
+- Import/export de playlists (M3U, CSV, JSON) depuis le menu contextuel ; import en file d'attente avec l'ordre conservé
+- Synchronisation automatique des playlists au démarrage (`offline_auto_sync` dans la config)
+- Profils multiples : les ARL se sauvegardent par profil, `P` passe au profil suivant
+- Vérification de mise à jour silencieuse (une fois par jour), alerte quand une version est disponible
+- Bloclist local (JSON) bloquant les titres et artistes des recommandations Flow/Mix
 - Quick CLI commands (`ctl`): `play-pause`, `next`, `prev`, `vol +5|-5|50`, `status --format json` and `sleep <minutes|end|off>` work without opening the TUI
 - Sleep timer: stop playback after a countdown or at the end of the current track, with a 10-second fade-out; remaining time shows in the player bar
 - Discord Rich Presence (optional, `--features discord`, client ID via `DEEZER_DISCORD_CLIENT_ID`): title, artist, album, cover art and sleep-timer countdown

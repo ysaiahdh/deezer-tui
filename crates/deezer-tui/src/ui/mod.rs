@@ -13,6 +13,7 @@ pub mod player;
 pub mod popup;
 pub mod radio;
 pub mod search;
+pub mod stats;
 pub mod visualizer;
 
 use ratatui::prelude::*;
@@ -35,6 +36,7 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) -> bool {
     match view.screen {
         Screen::Login => login::draw(frame, view),
         Screen::Main => draw_main(frame, view),
+        Screen::Stats => stats::draw(frame, view),
     }
     // Toasts are drawn last so they are visible above any modal/popup, and
     // never register click areas or steal keyboard focus.
