@@ -19,6 +19,43 @@ impl Daemon {
         }
     }
 
+    pub(super) fn export_playlist_to_file(
+        &mut self,
+        title: &str,
+        tracks: &[TrackData],
+        format: ExportFormat,
+    ) {
+        let content = match format {
+            ExportFormat::M3U => deezer_core::export_import::export_m3u(tracks),
+            ExportFormat::Csv => deezer_core::export_import::export_csv(tracks),
+            ExportFormat::Json => deezer_core::export_import::export_json(tracks),
+        };
+        let dir = Config::data_dir()
+            .map(|d| d.join("exports"))
+            .unwrap_or_else(std::env::temp_dir);
+        let _ = fs::create_dir_all(&dir);
+        let mut safe_name = String::new();
+        for c in title.chars() {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                safe_name.push(c);
+            }
+        }
+        if safe_name.is_empty() {
+            safe_name = "playlist".to_string();
+        }
+        let ext = match format {
+            ExportFormat::M3U => "m3u",
+            ExportFormat::Csv => "csv",
+            ExportFormat::Json => "json",
+        };
+        let path = dir.join(format!("{safe_name}.{ext}"));
+        if let Err(e) = fs::write(&path, content.as_bytes()) {
+            self.status_msg = Some(t().export_error.replace("{e}", &e.to_string()));
+        } else {
+            self.status_msg = Some(format!("{} {}", t().export_playlist, path.display()));
+        }
+    }
+
     /// Item count of the list currently shown by the active tab.
     pub(super) fn current_list_len(&self) -> usize {
         match self.active_tab {
@@ -256,6 +293,11 @@ impl Daemon {
                 self.config.mono = settings.mono;
                 self.config.normalize_audio = settings.normalize_audio;
                 self.config.crossfade_secs = settings.crossfade_secs;
+                self.config.low_data = settings.low_data;
+                self.config.cache_ttl_secs = settings.cache_ttl_secs;
+                self.config.prebuffer_bytes = settings.prebuffer_bytes;
+                self.config.cdn_backoff_secs = settings.cdn_backoff_secs;
+                self.config.offline_max_bytes = settings.offline_max_bytes;
                 let saved = settings.clone();
                 let _ = Config::update(move |c| {
                     c.playback_speed = saved.playback_speed;
@@ -263,10 +305,12 @@ impl Daemon {
                     c.mono = saved.mono;
                     c.normalize_audio = saved.normalize_audio;
                     c.crossfade_secs = saved.crossfade_secs;
+                    c.low_data = saved.low_data;
+                    c.cache_ttl_secs = saved.cache_ttl_secs;
+                    c.prebuffer_bytes = saved.prebuffer_bytes;
+                    c.cdn_backoff_secs = saved.cdn_backoff_secs;
+                    c.offline_max_bytes = saved.offline_max_bytes;
                 });
-            }
-            Command::ListOutputDevices => {
-                self.output_devices = deezer_core::player::engine::output_devices();
             }
             Command::SetOutputDevice { device } => {
                 let mut switched = true;
@@ -768,55 +812,51 @@ impl Daemon {
                 playlist_id,
                 format,
             } => {
-                let playlist = self
+                let cached = self
                     .offline_index
                     .playlists
                     .iter()
-                    .find(|p| p.playlist_id == *playlist_id);
-                let Some(playlist) = playlist else {
-                    self.status_msg = Some(format!(
-                        "{} {}: {}",
-                        t().export_playlist,
-                        playlist_id,
-                        t().no_offline_playlist
-                    ));
+                    .find(|p| p.playlist_id == *playlist_id)
+                    .map(|p| (p.title.clone(), p.tracks.clone()))
+                    .or_else(|| {
+                        self.playlist_detail
+                            .as_ref()
+                            .filter(|d| d.playlist_id == *playlist_id)
+                            .map(|d| (d.title.clone(), d.tracks.clone()))
+                    })
+                    .or_else(|| {
+                        self.favorites_cache
+                            .playlist_details
+                            .get(&playlist_id)
+                            .map(|d| (d.title.clone(), d.tracks.clone()))
+                    });
+                if let Some((title, tracks)) = cached {
+                    self.export_playlist_to_file(&title, &tracks, format);
                     return;
-                };
-                let content = match format {
-                    deezer_core::export_import::ExportFormat::M3U => {
-                        deezer_core::export_import::export_m3u(&playlist.tracks)
-                    }
-                    deezer_core::export_import::ExportFormat::Csv => {
-                        deezer_core::export_import::export_csv(&playlist.tracks)
-                    }
-                    deezer_core::export_import::ExportFormat::Json => {
-                        deezer_core::export_import::export_json(&playlist.tracks)
-                    }
-                };
-                let dir = Config::data_dir()
-                    .map(|d| d.join("exports"))
-                    .unwrap_or_else(std::env::temp_dir);
-                let _ = fs::create_dir_all(&dir);
-                let mut safe_name = String::new();
-                for c in playlist.title.chars() {
-                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                        safe_name.push(c);
-                    }
                 }
-                if safe_name.is_empty() {
-                    safe_name = "playlist".to_string();
-                }
-                let ext = match format {
-                    deezer_core::export_import::ExportFormat::M3U => "m3u",
-                    deezer_core::export_import::ExportFormat::Csv => "csv",
-                    deezer_core::export_import::ExportFormat::Json => "json",
-                };
-                let path = dir.join(format!("{safe_name}.{ext}"));
-                if let Err(e) = fs::write(&path, content.as_bytes()) {
-                    self.status_msg = Some(t().export_error.replace("{e}", &e.to_string()));
-                } else {
-                    self.status_msg = Some(format!("{} {}", t().export_playlist, path.display()));
-                }
+                let tx = self.async_tx.clone();
+                let client = Arc::clone(&self.client);
+                let id = playlist_id.clone();
+                tokio::spawn(async move {
+                    let client = client.lock().await;
+                    match client.get_playlist_detail(&id).await {
+                        Ok(detail) => {
+                            let _ = tx.send(AsyncResult::ExportPlaylistReady {
+                                title: detail.title,
+                                tracks: detail.tracks,
+                                format,
+                            });
+                        }
+                        Err(e) => {
+                            let _ = tx.send(AsyncResult::ExportPlaylistError(format!(
+                                "{} {}: {}",
+                                t().export_playlist,
+                                id,
+                                e
+                            )));
+                        }
+                    }
+                });
             }
             Command::ImportPlaylistFile { path: file_path } => {
                 let text = match fs::read_to_string(file_path.as_str()) {
@@ -1079,6 +1119,11 @@ impl Daemon {
                 mono: self.config.mono,
                 normalize_audio: self.config.normalize_audio,
                 crossfade_secs: self.config.crossfade_secs,
+                low_data: self.config.low_data,
+                cache_ttl_secs: self.config.cache_ttl_secs,
+                prebuffer_bytes: self.config.prebuffer_bytes,
+                cdn_backoff_secs: self.config.cdn_backoff_secs,
+                offline_max_bytes: self.config.offline_max_bytes,
             },
             output_device: self.config.output_device.clone(),
             output_devices: self.output_devices.clone(),
@@ -1089,6 +1134,7 @@ impl Daemon {
             search_loading: self.search_loading,
             search_category: self.search_category,
             search_display: self.search_display.clone(),
+            recent_searches: self.favorites_cache.recent_searches.clone(),
             favorites: self.favorites.clone(),
             favorites_selected: self.favorites_selected,
             favorites_loading: self.favorites_loading,

@@ -292,11 +292,10 @@ impl Client {
             }
         }
 
-        // Command Palette sub-menu
+        // Command Palette sub-menu: typing always filters directly.
         if let Some(SubMenu::CommandPalette {
             items,
             filter_input,
-            filter_typing,
             selected,
         }) = popup.sub_menu.as_mut()
         {
@@ -311,60 +310,39 @@ impl Client {
                     .map(|(i, _)| i)
                     .collect()
             };
-
-            if *filter_typing {
-                match key.code {
-                    KeyCode::Esc => {
-                        *filter_typing = false;
-                        return KeyAction::Continue;
-                    }
-                    KeyCode::Enter => {
-                        *filter_typing = false;
-                        return KeyAction::Continue;
-                    }
-                    KeyCode::Backspace => {
-                        filter_input.pop();
-                        *selected = (*selected).min(filtered.len().saturating_sub(1));
-                        return KeyAction::Continue;
-                    }
-                    KeyCode::Char(c) => {
-                        filter_input.push(c);
-                        *selected = (*selected).min(filtered.len().saturating_sub(1));
-                        return KeyAction::Continue;
-                    }
-                    _ => return KeyAction::Continue,
-                }
-            }
+            let last = filtered.len().saturating_sub(1);
 
             return match key.code {
-                KeyCode::Esc | KeyCode::Char('q') => {
+                KeyCode::Esc => {
                     self.view.popup = None;
                     KeyAction::Continue
                 }
-                code if ViewState::nav_up(code, vim_keys) => {
+                KeyCode::Up => {
+                    *selected = (*selected).min(last).saturating_sub(1);
+                    KeyAction::Continue
+                }
+                KeyCode::Down => {
                     if !filtered.is_empty() {
-                        *selected = (*selected).saturating_sub(1).min(filtered.len() - 1);
+                        *selected = (*selected + 1).min(last);
                     }
                     KeyAction::Continue
                 }
-                code if ViewState::nav_down(code, vim_keys) => {
-                    if !filtered.is_empty() {
-                        *selected = (*selected + 1).min(filtered.len() - 1);
-                    }
+                KeyCode::Backspace => {
+                    filter_input.pop();
+                    *selected = 0;
                     KeyAction::Continue
                 }
-                KeyCode::Char('/') => {
-                    *filter_typing = true;
+                KeyCode::Char(c) => {
+                    filter_input.push(c);
+                    *selected = 0;
                     KeyAction::Continue
                 }
                 KeyCode::Enter => {
                     if !filtered.is_empty() {
-                        let idx = filtered[(*selected).min(filtered.len() - 1)];
-                        let command = items[idx].command.clone();
+                        let idx = filtered[(*selected).min(last)];
+                        let action = items[idx].action.clone();
                         self.view.popup = None;
-                        if let Some(cmd) = command {
-                            return KeyAction::SendCommand(cmd);
-                        }
+                        return self.execute_palette_action(action);
                     }
                     KeyAction::Continue
                 }

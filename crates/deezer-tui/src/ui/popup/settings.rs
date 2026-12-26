@@ -31,7 +31,7 @@ pub(super) fn draw_settings_overlay(frame: &mut Frame, view: &ViewState, selecte
         (s.settings_vim_keys, vim_status),
         (s.settings_logout, ""),
         (s.settings_background, "Ctrl+Z"),
-        (s.settings_quit, "Ctrl+Q"),
+        (s.settings_quit, "q / Ctrl+Q"),
     ];
 
     let area = frame.area();

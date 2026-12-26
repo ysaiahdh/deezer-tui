@@ -36,10 +36,41 @@ pub struct AudioSettings {
     /// Crossfade duration in seconds (0 = sample-exact gapless).
     #[serde(default)]
     pub crossfade_secs: f32,
+    /// Cap streaming quality at MP3 128 and shrink the prebuffer.
+    #[serde(default)]
+    pub low_data: bool,
+    /// API response cache TTL in seconds.
+    #[serde(default = "default_cache_ttl_secs")]
+    pub cache_ttl_secs: u64,
+    /// Bytes buffered before playback starts.
+    #[serde(default = "default_prebuffer_bytes")]
+    pub prebuffer_bytes: usize,
+    /// Maximum CDN retry backoff in seconds.
+    #[serde(default = "default_cdn_backoff_secs")]
+    pub cdn_backoff_secs: u64,
+    /// Offline storage limit in bytes.
+    #[serde(default = "default_offline_max_bytes")]
+    pub offline_max_bytes: u64,
 }
 
 fn default_playback_speed() -> f32 {
     1.0
+}
+
+fn default_cache_ttl_secs() -> u64 {
+    5 * 60
+}
+
+fn default_prebuffer_bytes() -> usize {
+    256 * 1024
+}
+
+fn default_cdn_backoff_secs() -> u64 {
+    30
+}
+
+fn default_offline_max_bytes() -> u64 {
+    2 * 1024 * 1024 * 1024
 }
 
 impl Default for AudioSettings {
@@ -50,6 +81,11 @@ impl Default for AudioSettings {
             mono: false,
             normalize_audio: false,
             crossfade_secs: 0.0,
+            low_data: false,
+            cache_ttl_secs: default_cache_ttl_secs(),
+            prebuffer_bytes: default_prebuffer_bytes(),
+            cdn_backoff_secs: default_cdn_backoff_secs(),
+            offline_max_bytes: default_offline_max_bytes(),
         }
     }
 }
@@ -71,6 +107,12 @@ impl AudioSettings {
         } else {
             0.0
         };
+        self.cache_ttl_secs = self.cache_ttl_secs.min(24 * 3600);
+        self.prebuffer_bytes = self.prebuffer_bytes.clamp(16 * 1024, 4 * 1024 * 1024);
+        self.cdn_backoff_secs = self.cdn_backoff_secs.clamp(1, 300);
+        self.offline_max_bytes = self
+            .offline_max_bytes
+            .clamp(1024 * 1024, 1024 * 1024 * 1024 * 1024);
     }
 }
 
@@ -263,8 +305,6 @@ pub enum Command {
     /// Replace playback audio settings (speed, balance, mono, normalization,
     /// crossfade); applied live and persisted to config.
     SetAudioSettings { settings: AudioSettings },
-    /// Refresh the list of available output devices in the daemon snapshot.
-    ListOutputDevices,
     /// Switch the audio output device (`None` = system default) without
     /// restarting the daemon; persisted to config.
     SetOutputDevice { device: Option<String> },
@@ -565,6 +605,9 @@ pub struct DaemonSnapshot {
     pub search_category: SearchCategory,
     #[serde(default)]
     pub search_display: Vec<DisplayItem>,
+    /// Previous search queries, most recent first.
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
 
     // Favorites
     #[serde(default)]
@@ -740,6 +783,7 @@ impl Default for DaemonSnapshot {
             search_loading: false,
             search_category: SearchCategory::default(),
             search_display: Vec::new(),
+            recent_searches: Vec::new(),
             favorites: Vec::new(),
             favorites_selected: 0,
             favorites_loading: false,

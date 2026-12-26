@@ -8,8 +8,21 @@ use crate::ui::common::{shortcut_hint, spaced_title};
 
 use super::*;
 
-/// Draw the Audio settings popup: crossfade, speed, balance, mono,
-/// normalization and output device.
+fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let n = bytes as f64;
+    if n >= GIB {
+        format!("{:.2} GiB", n / GIB)
+    } else if n >= MIB {
+        format!("{:.1} MiB", n / MIB)
+    } else {
+        format!("{:.0} KiB", n / KIB)
+    }
+}
+
+/// Draw the Audio settings popup: playback, device and network/storage controls.
 pub(super) fn draw_audio(frame: &mut Frame, view: &ViewState, selected: usize) {
     let s = t();
     let on_off = |b: bool| if b { "ON" } else { "OFF" };
@@ -31,6 +44,23 @@ pub(super) fn draw_audio(frame: &mut Frame, view: &ViewState, selected: usize) {
             on_off(view.audio.normalize_audio).to_string(),
         ),
         (s.audio_output_device, device),
+        (s.audio_low_data, on_off(view.audio.low_data).to_string()),
+        (
+            s.audio_cache_ttl,
+            format!("{} s", view.audio.cache_ttl_secs),
+        ),
+        (
+            s.audio_prebuffer,
+            format_bytes(view.audio.prebuffer_bytes as u64),
+        ),
+        (
+            s.audio_cdn_backoff,
+            format!("{} s", view.audio.cdn_backoff_secs),
+        ),
+        (
+            s.audio_offline_limit,
+            format_bytes(view.audio.offline_max_bytes),
+        ),
     ];
 
     let area = frame.area();

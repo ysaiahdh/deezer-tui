@@ -444,6 +444,90 @@ impl Client {
         KeyAction::Continue
     }
 
+    /// Execute an action selected from the Command Palette.
+    pub(super) fn execute_palette_action(&mut self, action: PaletteAction) -> KeyAction {
+        match action {
+            PaletteAction::Command(cmd) => KeyAction::SendCommand(cmd),
+            PaletteAction::FocusFilter => {
+                self.view.focus_filter_input(true);
+                KeyAction::Continue
+            }
+            PaletteAction::ToggleLike => self.toggle_like_focused_or_playing(),
+            PaletteAction::VolumeUp => KeyAction::SendCommand(Command::SetVolume {
+                volume: (self.view.volume + 0.05).min(1.0),
+            }),
+            PaletteAction::VolumeDown => KeyAction::SendCommand(Command::SetVolume {
+                volume: (self.view.volume - 0.05).max(0.0),
+            }),
+            PaletteAction::ContextMenu => {
+                self.open_item_popup();
+                KeyAction::Continue
+            }
+            PaletteAction::AlbumDetail => self.open_album_detail(),
+            PaletteAction::ArtistDetail => self.open_artist_detail(),
+            PaletteAction::WaitingList => {
+                self.view.push_overlay(Overlay::WaitingList { selected: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::PlayingMenu => {
+                if let Some(ref track) = self.view.current_track {
+                    let is_fav = self.view.is_track_favorite(&track.track_id);
+                    self.view.popup = Some(PopupMenu::manage_only(track.clone(), is_fav));
+                }
+                KeyAction::Continue
+            }
+            PaletteAction::Help => {
+                self.view.push_overlay(Overlay::Help { scroll: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::Settings => {
+                self.view.push_overlay(Overlay::Settings { selected: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::Info => {
+                self.view.push_overlay(Overlay::Info { scroll: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::ToggleEqualizer => {
+                let mut eq = self.view.equalizer.clone();
+                eq.enabled = !eq.enabled;
+                self.view.equalizer = eq.clone();
+                KeyAction::SendCommand(Command::SetEqualizer { settings: eq })
+            }
+            PaletteAction::EqualizerEditor => {
+                self.view.push_overlay(Overlay::Equalizer { column: 1 });
+                KeyAction::Continue
+            }
+            PaletteAction::AudioSettings => {
+                self.view.push_overlay(Overlay::Audio { selected: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::QualityPicker => {
+                self.view.push_overlay(Overlay::QualityPicker { selected: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::Lyrics => {
+                self.view.push_overlay(Overlay::Lyrics { selected: 0 });
+                KeyAction::Continue
+            }
+            PaletteAction::Visualizer => {
+                self.view.push_overlay(Overlay::Visualizer);
+                if self.view.visualizer_active {
+                    KeyAction::Continue
+                } else {
+                    self.view.visualizer_active = true;
+                    KeyAction::SendCommand(Command::ToggleVisualizer)
+                }
+            }
+            PaletteAction::MiniPlayer => {
+                self.view.mini_player = !self.view.mini_player;
+                KeyAction::Continue
+            }
+            PaletteAction::Stats => KeyAction::SendCommand(Command::ShowStats),
+            PaletteAction::Detach => KeyAction::Detach,
+        }
+    }
+
     /// Move the cursor of the playlist detail modal.
     pub(super) fn set_playlist_detail_selected(&mut self, index: usize) {
         if let Some(Overlay::PlaylistDetail { selected }) = self.view.overlay.as_mut() {

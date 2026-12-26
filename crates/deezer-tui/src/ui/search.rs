@@ -139,6 +139,30 @@ fn draw_category_menu(frame: &mut Frame, view: &ViewState, area: Rect) {
     common::draw_category_menu(frame, view, area, &labels, current);
 }
 
+fn draw_recent_searches(frame: &mut Frame, view: &ViewState, area: Rect) {
+    let s = t();
+    let mut lines = vec![
+        Line::from(Span::styled(s.recent_searches, Theme::title())),
+        Line::from(""),
+    ];
+    let max_rows = area.height.saturating_sub(3) as usize;
+    for (i, query) in view.recent_searches.iter().take(max_rows).enumerate() {
+        let selected = i == view.recent_search_selected.min(view.recent_searches.len() - 1);
+        let prefix = if selected { " > " } else { "   " };
+        let style = if selected {
+            Theme::highlight()
+        } else {
+            Theme::text()
+        };
+        lines.push(Line::from(Span::styled(
+            format!("{prefix}{query}"),
+            style,
+        )));
+    }
+    let widget = Paragraph::new(lines).alignment(Alignment::Center);
+    frame.render_widget(widget, area);
+}
+
 fn draw_results_table(frame: &mut Frame, view: &mut ViewState, area: Rect) {
     let s = t();
     if view.search_loading {
@@ -150,8 +174,12 @@ fn draw_results_table(frame: &mut Frame, view: &mut ViewState, area: Rect) {
 
     if view.search_display.is_empty() {
         if view.search_input.is_empty() {
-            // No search performed yet — show text logo
-            common::render_logo(frame, area);
+            if view.recent_searches.is_empty() {
+                // No search performed yet — show text logo
+                common::render_logo(frame, area);
+            } else {
+                draw_recent_searches(frame, view, area);
+            }
         } else {
             let empty_msg = Paragraph::new(Span::styled(s.no_results, Theme::dim()))
                 .alignment(Alignment::Center);

@@ -139,6 +139,7 @@ impl ViewState {
         let prev_screen = self.screen;
 
         let mut changed = false;
+        let recent_searches_changed = self.recent_searches != snap.recent_searches;
         macro_rules! mark_changed {
             ($($field:ident),+ $(,)?) => {
                 $(changed |= self.$field != snap.$field;)+
@@ -166,6 +167,7 @@ impl ViewState {
             search_loading,
             search_category,
             search_display,
+            recent_searches,
             favorites,
             favorites_selected,
             favorites_loading,
@@ -229,6 +231,12 @@ impl ViewState {
         self.search_loading = snap.search_loading;
         self.search_category = snap.search_category;
         self.search_display = snap.search_display;
+        self.recent_searches = snap.recent_searches;
+        if recent_searches_changed {
+            self.recent_search_selected = 0;
+        } else if self.recent_search_selected >= self.recent_searches.len() {
+            self.recent_search_selected = 0;
+        }
         self.favorites = snap.favorites;
         self.favorites_selected = snap.favorites_selected;
         self.favorites_loading = snap.favorites_loading;

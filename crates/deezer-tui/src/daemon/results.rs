@@ -377,6 +377,16 @@ impl Daemon {
                 AsyncResult::ImportError(err) => {
                     self.status_msg = Some(t().fmt_error(t().import_playlist_error, &err));
                 }
+                AsyncResult::ExportPlaylistReady {
+                    title,
+                    tracks,
+                    format,
+                } => {
+                    self.export_playlist_to_file(&title, &tracks, format);
+                }
+                AsyncResult::ExportPlaylistError(err) => {
+                    self.status_msg = Some(err);
+                }
                 AsyncResult::AutoSyncPlaylists(ids) => {
                     for id in ids {
                         self.start_download_playlist_offline(id);

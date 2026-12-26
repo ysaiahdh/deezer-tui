@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
 
 use crate::client::{fuzzy_match, CommandPalette, RowsKind, ViewState};
 use crate::i18n::t;
@@ -7,11 +7,13 @@ use crate::theme::Theme;
 
 use super::*;
 
-/// Draw the Command Palette popup with fuzzy-filtered command list.
+/// Draw the Command Palette popup with a direct filter input and fuzzy-filtered list.
 /// Shortcut is shown on the right of each entry (like Settings).
 pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette: &CommandPalette) {
     let area = frame.area();
-    let height = palette.items.len() as u16 + 4;
+    let max_rows = area.height.saturating_sub(6).clamp(1, 20);
+    let rows = palette.items.len().min(max_rows as usize) as u16;
+    let height = rows + 5;
     let popup_area = centered_rect(50, height, area);
 
     frame.render_widget(Clear, popup_area);
@@ -26,7 +28,25 @@ pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette:
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
     view.record_modal(popup_area);
-    view.record_rows(inner, 0, 0, palette.items.len(), RowsKind::Modal);
+
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(1)])
+        .split(inner);
+
+    let s = t();
+    let filter_line = if palette.filter_input.is_empty() {
+        Line::from(vec![
+            Span::styled("/ ", Theme::shortcut_key()),
+            Span::styled(s.search_placeholder, Theme::dim()),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled("/ ", Theme::shortcut_key()),
+            Span::styled(palette.filter_input.as_str(), Theme::text()),
+        ])
+    };
+    frame.render_widget(Paragraph::new(filter_line), chunks[0]);
 
     // Fuzzy filter the items
     let query = palette.filter_input.to_lowercase();
@@ -42,10 +62,12 @@ pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette:
             .collect()
     };
 
+    view.record_rows(chunks[1], 0, 0, filtered.len(), RowsKind::Modal);
+
     let mut items: Vec<ListItem> = Vec::with_capacity(filtered.len());
-    for &idx in &filtered {
+    for (pos, &idx) in filtered.iter().enumerate() {
         let item = &palette.items[idx];
-        let style = if idx == palette.selected {
+        let style = if pos == palette.selected {
             Theme::highlight()
         } else {
             Theme::text()
@@ -54,13 +76,18 @@ pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette:
             Span::raw("  "),
             Span::styled(item.label.as_str(), style),
             Span::raw(" ".repeat(
-                (inner.width as usize).saturating_sub(item.label.chars().count().saturating_add(4)),
+                (inner.width as usize)
+                    .saturating_sub(item.label.chars().count().saturating_add(4)),
             )),
             Span::styled(item.shortcut.as_str(), Theme::shortcut_key()),
         ]);
         items.push(ListItem::new(line));
     }
 
+    let mut state = ListState::default();
+    if !filtered.is_empty() {
+        state.select(Some(palette.selected.min(filtered.len() - 1)));
+    }
     let list = List::new(items);
-    frame.render_widget(list, inner);
+    frame.render_stateful_widget(list, chunks[1], &mut state);
 }

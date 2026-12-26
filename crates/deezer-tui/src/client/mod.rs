@@ -34,7 +34,7 @@ use deezer_core::api::models::{
     PlaylistDetail, TrackData,
 };
 use deezer_core::config::Config;
-use deezer_core::player::eq::{EqPreset, EqSettings, EQ_BAND_COUNT};
+use deezer_core::player::eq::{CustomEqCurve, EqPreset, EqSettings, EQ_BAND_COUNT};
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
 use deezer_core::SortOrder;
 
@@ -60,8 +60,8 @@ use ui_types::contains;
 #[allow(unused_imports)]
 pub use ui_types::PopupMenuItem;
 pub use ui_types::{
-    ClickAreas, ClickTarget, CommandPalette, InputMode, LoginMode, Overlay, PlaylistSort,
-    PopupAction, PopupMenu, PopupTarget, RowsArea, RowsKind, SubMenu,
+    ClickAreas, ClickTarget, CommandPalette, InputMode, LoginMode, Overlay, PaletteAction,
+    PlaylistSort, PopupAction, PopupMenu, PopupTarget, RowsArea, RowsKind, SubMenu,
 };
 
 const TICK_RATE: Duration = Duration::from_millis(50);

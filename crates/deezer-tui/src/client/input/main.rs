@@ -33,6 +33,7 @@ impl Client {
         if self.view.screen == Screen::Main
             && !key.modifiers.contains(KeyModifiers::CONTROL)
             && !self.view.is_text_input_active()
+            && self.view.popup.is_none()
         {
             if key.code == KeyCode::Char('c') || key.code == KeyCode::Char('C') {
                 let markdown = key.code == KeyCode::Char('C');
@@ -56,7 +57,9 @@ impl Client {
             .is_some_and(|sm| {
                 matches!(
                     sm,
-                    SubMenu::CreatePlaylistInput { .. } | SubMenu::RenamePlaylistInput { .. }
+                    SubMenu::CreatePlaylistInput { .. }
+                        | SubMenu::RenamePlaylistInput { .. }
+                        | SubMenu::CommandPalette { .. }
                 ) || matches!(
                     sm,
                     SubMenu::PlaylistPicker {
@@ -140,7 +143,7 @@ impl Client {
 
         // Ctrl+F: enter search/filter mode (same as /)
         if key.code == KeyCode::Char('f') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            if self.view.screen == Screen::Main {
+            if self.view.screen == Screen::Main && self.view.popup.is_none() {
                 self.view.focus_filter_input(true);
             }
             return KeyAction::Continue;
@@ -148,9 +151,12 @@ impl Client {
 
         // Ctrl+K or : : open the Command Palette from any screen.
         if (key.code == KeyCode::Char('k') && key.modifiers.contains(KeyModifiers::CONTROL))
-            || key.code == KeyCode::Char(':')
+            || (key.code == KeyCode::Char(':') && self.view.popup.is_none())
         {
-            if !self.view.is_text_input_active() && self.view.screen == Screen::Main {
+            if !self.view.is_text_input_active()
+                && self.view.screen == Screen::Main
+                && self.view.popup.is_none()
+            {
                 self.view.popup = Some(PopupMenu::command_palette());
                 return KeyAction::Continue;
             }
@@ -159,7 +165,7 @@ impl Client {
 
         // Ctrl+L: toggle favorite / like for focused track or playing track
         if key.code == KeyCode::Char('l') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            if self.view.screen == Screen::Main {
+            if self.view.screen == Screen::Main && self.view.popup.is_none() {
                 return self.toggle_like_focused_or_playing();
             }
             return KeyAction::Continue;
@@ -302,6 +308,7 @@ impl Client {
                     if !self.view.search_input.is_empty() {
                         let query = self.view.search_input.clone();
                         self.view.input_mode = InputMode::Normal;
+                        self.view.recent_search_selected = 0;
                         return KeyAction::SendCommand(Command::Search { query });
                     }
                     self.view.input_mode = InputMode::Normal;
@@ -458,10 +465,13 @@ impl Client {
             }
 
             // Open track context menu
-            KeyCode::Char('x') => {
+            KeyCode::Char('x') | KeyCode::Char('m') => {
                 self.open_item_popup();
                 KeyAction::Continue
             }
+
+            // Quit (same as Ctrl+Q)
+            KeyCode::Char('q') => KeyAction::Quit,
 
             // Open album detail page
             KeyCode::Char('a') => self.open_album_detail(),
@@ -530,6 +540,15 @@ impl Client {
 
             // List navigation
             code if self.view.is_nav_up(code) => {
+                if self.view.active_tab == ActiveTab::Search
+                    && self.view.search_display.is_empty()
+                    && self.view.search_input.is_empty()
+                    && !self.view.recent_searches.is_empty()
+                {
+                    self.view.recent_search_selected =
+                        self.view.recent_search_selected.saturating_sub(1);
+                    return KeyAction::Continue;
+                }
                 if self.view.active_tab == ActiveTab::Explore {
                     match self.view.explore_category {
                         ExploreCategory::Moods => {
@@ -583,6 +602,15 @@ impl Client {
                     }
                     return KeyAction::Continue;
                 }
+                if self.view.active_tab == ActiveTab::Search
+                    && self.view.search_display.is_empty()
+                    && self.view.search_input.is_empty()
+                    && !self.view.recent_searches.is_empty()
+                {
+                    self.view.recent_search_selected = (self.view.recent_search_selected + 1)
+                        .min(self.view.recent_searches.len() - 1);
+                    return KeyAction::Continue;
+                }
                 if self.view.active_tab == ActiveTab::Downloads && self.view.offline_filter_active()
                 {
                     let len = self.view.offline_list_len();
@@ -607,6 +635,20 @@ impl Client {
 
             // Play selected track or open album detail
             KeyCode::Enter => {
+                if self.view.active_tab == ActiveTab::Search
+                    && self.view.search_display.is_empty()
+                    && self.view.search_input.is_empty()
+                    && !self.view.recent_searches.is_empty()
+                {
+                    let idx = self
+                        .view
+                        .recent_search_selected
+                        .min(self.view.recent_searches.len() - 1);
+                    let query = self.view.recent_searches[idx].clone();
+                    self.view.search_input = query.clone();
+                    self.view.recent_search_selected = 0;
+                    return KeyAction::SendCommand(Command::Search { query });
+                }
                 // Check if the selected item is an album (has album_id but no track)
                 let item = match self.view.active_tab {
                     ActiveTab::Search => self.view.search_display.get(self.view.search_selected),

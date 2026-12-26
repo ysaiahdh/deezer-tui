@@ -258,7 +258,6 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
         Some(SubMenu::CommandPalette {
             items,
             filter_input,
-            filter_typing,
             selected,
         }) => {
             draw_command_palette(
@@ -267,7 +266,6 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
                 &CommandPalette {
                     items: items.clone(),
                     filter_input: filter_input.clone(),
-                    filter_typing: *filter_typing,
                     selected: *selected,
                 },
             );

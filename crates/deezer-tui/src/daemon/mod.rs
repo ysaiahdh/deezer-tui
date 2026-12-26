@@ -22,6 +22,7 @@ use deezer_core::api::models::{
     PlaylistData, PlaylistDetail, TrackData,
 };
 use deezer_core::api::DeezerClient;
+use deezer_core::export_import::ExportFormat;
 use deezer_core::offline::OfflineIndex;
 use deezer_core::player::engine::{AudioInput, PlayerEngine};
 use deezer_core::player::eq::EqHandle;
@@ -151,6 +152,14 @@ enum AsyncResult {
     ImportedTracks(Vec<TrackData>),
     /// Playlist import failed.
     ImportError(String),
+    /// A playlist detail fetched from the API is ready to be exported.
+    ExportPlaylistReady {
+        title: String,
+        tracks: Vec<TrackData>,
+        format: ExportFormat,
+    },
+    /// Fetching a playlist for export failed.
+    ExportPlaylistError(String),
     /// Auto-sync of user playlists at launch (offline_auto_sync).
     AutoSyncPlaylists(Vec<String>),
     FlowReady(Vec<TrackData>),

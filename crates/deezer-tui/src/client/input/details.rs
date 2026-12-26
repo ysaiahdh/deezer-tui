@@ -211,6 +211,93 @@ impl Client {
                         eq.apply_preset(presets[next]);
                         eq.enabled = true;
                     }
+                    KeyCode::Char('s') => {
+                        let input = eq.custom_name.clone().unwrap_or_default();
+                        let cursor = input.len();
+                        self.view
+                            .push_overlay(Overlay::EqSaveName { input, cursor });
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Char('c') => {
+                        if eq.custom_presets.is_empty() {
+                            return KeyAction::Continue;
+                        }
+                        let next = eq
+                            .custom_name
+                            .as_ref()
+                            .and_then(|name| {
+                                eq.custom_presets.iter().position(|c| &c.name == name)
+                            })
+                            .map(|i| (i + 1) % eq.custom_presets.len())
+                            .unwrap_or(0);
+                        let curve = eq.custom_presets[next].clone();
+                        eq.apply_custom(&curve);
+                        eq.enabled = true;
+                    }
+                    KeyCode::Char('y') => {
+                        let curve = CustomEqCurve {
+                            name: eq
+                                .custom_name
+                                .clone()
+                                .unwrap_or_else(|| eq.active_label()),
+                            gains: eq.gains,
+                            preamp: eq.preamp,
+                        };
+                        let result = serde_json::to_string(&curve)
+                            .map_err(|e| e.to_string())
+                            .and_then(|json| {
+                                arboard::Clipboard::new()
+                                    .and_then(|mut cb| cb.set_text(json))
+                                    .map_err(|e| e.to_string())
+                            });
+                        self.view.toast = Some(match result {
+                            Ok(()) => Toast::new(t().eq_exported.into(), Duration::from_secs(2)),
+                            Err(e) => {
+                                Toast::error(format!("Clipboard error: {e}"), Duration::from_secs(3))
+                            }
+                        });
+                        return KeyAction::Continue;
+                    }
+                    KeyCode::Char('i') => {
+                        let text = match arboard::Clipboard::new()
+                            .and_then(|mut cb| cb.get_text())
+                            .map_err(|e| e.to_string())
+                        {
+                            Ok(text) => text,
+                            Err(_) => {
+                                self.view.toast = Some(Toast::error(
+                                    t().eq_import_error.into(),
+                                    Duration::from_secs(3),
+                                ));
+                                return KeyAction::Continue;
+                            }
+                        };
+                        let mut curve = match serde_json::from_str::<CustomEqCurve>(text.trim()) {
+                            Ok(curve) => curve,
+                            Err(_) => {
+                                self.view.toast = Some(Toast::error(
+                                    t().eq_import_error.into(),
+                                    Duration::from_secs(3),
+                                ));
+                                return KeyAction::Continue;
+                            }
+                        };
+                        let name = curve.name.trim().to_string();
+                        if name.is_empty() {
+                            self.view.toast = Some(Toast::error(
+                                t().eq_import_error.into(),
+                                Duration::from_secs(3),
+                            ));
+                            return KeyAction::Continue;
+                        }
+                        curve.name = name;
+                        eq.custom_presets.retain(|c| c.name != curve.name);
+                        eq.custom_presets.push(curve.clone());
+                        eq.apply_custom(&curve);
+                        eq.enabled = true;
+                        self.view.toast =
+                            Some(Toast::new(t().eq_imported.into(), Duration::from_secs(2)));
+                    }
                     // Volume, next/prev, shuffle, repeat, like keep working
                     // (Space stays the EQ on/off toggle above).
                     code => {
@@ -352,10 +439,10 @@ impl Client {
                         return KeyAction::Continue;
                     }
                     code if ViewState::nav_down(code, vim_keys) => {
-                        *selected = (sel + 1).min(5);
+                        *selected = (sel + 1).min(10);
                         return KeyAction::Continue;
                     }
-                    KeyCode::Left | KeyCode::Right if sel <= 2 || sel == 5 => {
+                    KeyCode::Left | KeyCode::Right if sel <= 2 || sel == 5 || sel >= 7 => {
                         let delta: f32 = if key.code == KeyCode::Right {
                             1.0
                         } else {
@@ -364,7 +451,7 @@ impl Client {
                         match sel {
                             0 => {
                                 audio.crossfade_secs =
-                                    (audio.crossfade_secs + delta * 0.5).clamp(0.0, 15.0)
+                                    (audio.crossfade_secs + delta * 0.5).clamp(0.0, 12.0)
                             }
                             1 => {
                                 audio.playback_speed =
@@ -382,8 +469,44 @@ impl Client {
                                 self.view.output_device = device.clone();
                                 return KeyAction::SendCommand(Command::SetOutputDevice { device });
                             }
+                            7 => {
+                                let step = 30i64 * delta as i64;
+                                audio.cache_ttl_secs = (audio.cache_ttl_secs as i64 + step)
+                                    .clamp(0, 24 * 3600)
+                                    as u64;
+                            }
+                            8 => {
+                                let step = 32 * 1024i64 * delta as i64;
+                                audio.prebuffer_bytes = (audio.prebuffer_bytes as i64 + step)
+                                    .clamp(16 * 1024, 4 * 1024 * 1024)
+                                    as usize;
+                            }
+                            9 => {
+                                let step = 5i64 * delta as i64;
+                                audio.cdn_backoff_secs = (audio.cdn_backoff_secs as i64 + step)
+                                    .clamp(1, 300)
+                                    as u64;
+                            }
+                            10 => {
+                                let step = 256i64 * 1024 * 1024 * delta as i64;
+                                audio.offline_max_bytes = (audio.offline_max_bytes as i64 + step)
+                                    .clamp(
+                                        1024 * 1024,
+                                        1024 * 1024 * 1024 * 1024,
+                                    )
+                                    as u64;
+                            }
                             _ => {}
                         }
+                        self.view.audio = audio.clone();
+                        return KeyAction::SendCommand(Command::SetAudioSettings {
+                            settings: audio,
+                        });
+                    }
+                    KeyCode::Left | KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ')
+                        if sel == 6 =>
+                    {
+                        audio.low_data = !audio.low_data;
                         self.view.audio = audio.clone();
                         return KeyAction::SendCommand(Command::SetAudioSettings {
                             settings: audio,
@@ -436,7 +559,18 @@ impl Client {
             Overlay::EqSaveName { input, cursor } => {
                 match key.code {
                     KeyCode::Esc => self.view.pop_overlay(),
-                    KeyCode::Enter => self.view.pop_overlay(),
+                    KeyCode::Enter => {
+                        let name = input.trim().to_string();
+                        if !name.is_empty() {
+                            let mut eq = self.view.equalizer.clone();
+                            eq.save_current_as_custom(name);
+                            self.view.equalizer = eq.clone();
+                            self.view.pop_overlay();
+                            return KeyAction::SendCommand(Command::SetEqualizer {
+                                settings: eq,
+                            });
+                        }
+                    }
                     KeyCode::Backspace => {
                         if *cursor > 0 && *cursor <= input.len() {
                             input.remove(*cursor - 1);
