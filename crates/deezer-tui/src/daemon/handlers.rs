@@ -116,7 +116,6 @@ impl Daemon {
             Command::GetSnapshot => {} // Snapshot is sent after every command anyway
             Command::Login { arl } => {
                 self.config.arl = Some(arl.clone());
-                let _ = Config::update(|c| c.arl = Some(arl.clone()));
                 // Multi-profile bookkeeping: keep the ARL in the active slot.
                 let mut profiles = self.config.profiles.clone();
                 let mut active = self
@@ -132,11 +131,15 @@ impl Daemon {
                 } else if profiles[active].arl.as_deref() != Some(arl.as_str()) {
                     profiles[active].arl = Some(arl.clone());
                 }
-                let _ = Config::update(|c| {
+                self.config.profiles = profiles.clone();
+                self.config.active_profile = active;
+                if let Err(e) = Config::update(|c| {
                     c.arl = Some(arl.clone());
                     c.profiles = profiles;
                     c.active_profile = active;
-                });
+                }) {
+                    warn!(err = %e, "failed to persist login profile");
+                }
                 self.start_login(arl);
             }
             Command::Search { query } => {
@@ -995,9 +998,17 @@ impl Daemon {
                 let idx = (self.config.active_profile + 1) % n;
                 let arl = self.config.profiles[idx].arl.clone();
                 if let Some(arl) = arl {
+                    self.config.active_profile = idx;
                     self.config.arl = Some(arl.clone());
-                    let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                    if let Err(e) = Config::update(|c| {
+                        c.active_profile = idx;
+                        c.arl = Some(arl.clone());
+                    }) {
+                        warn!(err = %e, "failed to persist active profile");
+                    }
                     self.start_login(arl);
+                } else {
+                    self.status_msg = Some(t().no_profiles.into());
                 }
             }
             Command::ToggleOfflineAutoSync => {
@@ -1032,8 +1043,14 @@ impl Daemon {
                 }
                 let profile = self.config.profiles[index].clone();
                 if let Some(arl) = profile.arl.clone() {
+                    self.config.active_profile = index;
                     self.config.arl = Some(arl.clone());
-                    let _ = Config::update(|c| c.arl = Some(arl.clone()));
+                    if let Err(e) = Config::update(|c| {
+                        c.active_profile = index;
+                        c.arl = Some(arl.clone());
+                    }) {
+                        warn!(err = %e, "failed to persist active profile");
+                    }
                     self.start_login(arl);
                 } else {
                     self.status_msg = Some(t().no_profiles.into());

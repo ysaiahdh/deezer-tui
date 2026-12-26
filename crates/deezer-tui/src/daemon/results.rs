@@ -622,6 +622,7 @@ impl Daemon {
                     self.offline_loading = false;
                     self.offline_index.add_track(track, quality);
                     let _ = self.offline_index.save();
+                    self.enforce_offline_limit();
                     self.status_msg = Some(t().status_track_saved_offline.into());
                 }
                 AsyncResult::OfflineTrackSaveError(err) => {
@@ -639,6 +640,7 @@ impl Daemon {
                     }
                     self.offline_index.add_album(album);
                     let _ = self.offline_index.save();
+                    self.enforce_offline_limit();
                     self.status_msg = Some(t().status_album_saved_offline.into());
                 }
                 AsyncResult::OfflineAlbumSaveError(err) => {
@@ -656,6 +658,7 @@ impl Daemon {
                     }
                     self.offline_index.add_playlist(playlist);
                     let _ = self.offline_index.save();
+                    self.enforce_offline_limit();
                     self.status_msg = Some(t().status_playlist_saved_offline.into());
                 }
                 AsyncResult::OfflinePlaylistSaveError(err) => {

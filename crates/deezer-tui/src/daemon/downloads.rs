@@ -1,6 +1,40 @@
 use super::*;
 
 impl Daemon {
+    /// Enforce the configured offline disk budget after new audio files were
+    /// added to the index: evicts the oldest tracks and saves the index when
+    /// anything was removed.
+    pub(super) fn enforce_offline_limit(&mut self) {
+        let limit = self.config.offline_max_bytes;
+        let before: Vec<String> = self
+            .offline_index
+            .tracks
+            .iter()
+            .map(|t| t.track.track_id.clone())
+            .collect();
+        if let Err(e) = self.offline_index.enforce_size_limit(limit) {
+            warn!(
+                err = %e,
+                limit_bytes = limit,
+                "failed to enforce offline storage limit"
+            );
+            return;
+        }
+        let evicted: Vec<String> = before
+            .into_iter()
+            .filter(|id| !self.offline_index.has_track(id))
+            .collect();
+        if !evicted.is_empty() {
+            warn!(
+                count = evicted.len(),
+                limit_bytes = limit,
+                evicted = ?evicted,
+                "offline storage limit reached: evicted oldest tracks"
+            );
+            let _ = self.offline_index.save();
+        }
+    }
+
     pub(super) fn start_download_offline(&mut self, track: TrackData) {
         if self.is_offline {
             self.status_msg = Some(t().no_internet.into());

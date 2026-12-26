@@ -41,7 +41,7 @@ impl Client {
         }
 
         // Ctrl+Shift+S: show the Mini Wrapped statistics screen.
-        if key.code == KeyCode::Char('s')
+        if matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S'))
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && key.modifiers.contains(KeyModifiers::SHIFT)
         {
@@ -504,8 +504,18 @@ impl Client {
 
             // Toggle visualizer (FFT)
             KeyCode::Char('v') if !self.view.is_text_input_active() => {
-                let cmd = Command::ToggleVisualizer;
-                return KeyAction::SendCommand(cmd);
+                if matches!(self.view.overlay, Some(Overlay::Visualizer)) {
+                    self.view.pop_overlay();
+                    self.view.visualizer_active = false;
+                    return KeyAction::SendCommand(Command::ToggleVisualizer);
+                }
+                self.view.push_overlay(Overlay::Visualizer);
+                if self.view.visualizer_active {
+                    KeyAction::Continue
+                } else {
+                    self.view.visualizer_active = true;
+                    KeyAction::SendCommand(Command::ToggleVisualizer)
+                }
             }
 
             // Category navigation (h/l or left/right)

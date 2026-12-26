@@ -810,6 +810,32 @@ impl Client {
                     KeyAction::Continue
                 }
             }
+            PopupAction::ExportPlaylistM3u
+            | PopupAction::ExportPlaylistCsv
+            | PopupAction::ExportPlaylistJson => {
+                let format = match action {
+                    PopupAction::ExportPlaylistM3u => deezer_core::export_import::ExportFormat::M3U,
+                    PopupAction::ExportPlaylistCsv => deezer_core::export_import::ExportFormat::Csv,
+                    _ => deezer_core::export_import::ExportFormat::Json,
+                };
+                if let PopupTarget::Playlist { playlist_id, .. } = target {
+                    self.view.popup = None;
+                    KeyAction::SendCommand(Command::ExportPlaylist {
+                        playlist_id,
+                        format,
+                    })
+                } else {
+                    KeyAction::Continue
+                }
+            }
+            PopupAction::ImportPlaylist => {
+                self.view.popup = None;
+                self.view.push_overlay(Overlay::ImportPlaylistPath {
+                    input: String::new(),
+                    cursor: 0,
+                });
+                KeyAction::Continue
+            }
         }
     }
 

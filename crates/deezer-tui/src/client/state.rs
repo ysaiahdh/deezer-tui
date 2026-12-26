@@ -710,6 +710,7 @@ impl ViewState {
                     | Overlay::Audio { .. }
                     | Overlay::EqSaveName { .. }
                     | Overlay::SaveQueueName { .. }
+                    | Overlay::ImportPlaylistPath { .. }
                     | Overlay::Info { .. }
                     | Overlay::UpdateAvailable { .. }
                     | Overlay::Updating { .. }
@@ -977,7 +978,9 @@ impl ViewState {
             || self.playlist_detail_filter_typing
             || matches!(
                 self.overlay,
-                Some(Overlay::EqSaveName { .. }) | Some(Overlay::SaveQueueName { .. })
+                Some(Overlay::EqSaveName { .. })
+                    | Some(Overlay::SaveQueueName { .. })
+                    | Some(Overlay::ImportPlaylistPath { .. })
             )
     }
 

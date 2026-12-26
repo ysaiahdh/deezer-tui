@@ -453,6 +453,32 @@ impl Client {
                 }
                 KeyAction::Continue
             }
+            Overlay::ImportPlaylistPath { input, cursor } => {
+                match key.code {
+                    KeyCode::Esc => self.view.pop_overlay(),
+                    KeyCode::Backspace => {
+                        if *cursor > 0 && *cursor <= input.len() {
+                            input.remove(*cursor - 1);
+                            *cursor -= 1;
+                        }
+                    }
+                    KeyCode::Left => *cursor = cursor.saturating_sub(1),
+                    KeyCode::Right => *cursor = (*cursor + 1).min(input.len()),
+                    KeyCode::Char(c) => {
+                        input.insert(*cursor, c);
+                        *cursor += 1;
+                    }
+                    KeyCode::Enter => {
+                        let path = input.trim().to_string();
+                        if !path.is_empty() {
+                            self.view.pop_overlay();
+                            return KeyAction::SendCommand(Command::ImportPlaylistFile { path });
+                        }
+                    }
+                    _ => {}
+                }
+                KeyAction::Continue
+            }
         }
     }
 
@@ -1361,8 +1387,9 @@ impl Client {
         match key.code {
             // Escape closes the visualizer and disables it.
             KeyCode::Esc | KeyCode::Char('v') => {
-                let cmd = Command::ToggleVisualizer;
-                return KeyAction::SendCommand(cmd);
+                self.view.pop_overlay();
+                self.view.visualizer_active = false;
+                return KeyAction::SendCommand(Command::ToggleVisualizer);
             }
             _ => {}
         }

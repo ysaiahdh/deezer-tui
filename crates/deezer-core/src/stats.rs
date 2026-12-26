@@ -1,4 +1,6 @@
 use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -51,12 +53,12 @@ impl StatsLog {
             title: track.title.clone(),
             duration_secs: listened_secs,
         };
-        let _ = fs::write(
-            path,
-            serde_json::to_string(&entry)
-                .map(|s| s + "\n")
-                .unwrap_or_default(),
-        );
+        let Some(line) = serde_json::to_string(&entry).map(|s| s + "\n").ok() else {
+            return;
+        };
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+            let _ = file.write_all(line.as_bytes());
+        }
     }
 
     /// Current summary, computed from the log on disk.
@@ -176,6 +178,52 @@ mod tests {
             summary.top_artists,
             vec![("Daft Punk".to_string(), 2), ("Kraftwerk".to_string(), 1)]
         );
+    }
+
+    #[test]
+    fn record_play_appends_multiple_sessions() {
+        let dir = std::env::temp_dir().join(format!(
+            "deezer-tui-stats-append-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stats.jsonl");
+        let log = StatsLog {
+            path: Some(path.clone()),
+        };
+        let track = TrackData {
+            track_id: "1".into(),
+            title: "Alive".into(),
+            artist: "Daft Punk".into(),
+            artist_id: None,
+            album: "Homework".into(),
+            duration: "300".into(),
+            album_picture: String::new(),
+            album_id: None,
+            track_token: None,
+            md5_origin: String::new(),
+            fallback: None,
+            direct_stream_url: None,
+            date_add: 0,
+        };
+        log.record_play(&track, 100);
+        log.record_play(&track, 150);
+        let other = TrackData {
+            title: "Autobahn".into(),
+            artist: "Kraftwerk".into(),
+            ..track
+        };
+        log.record_play(&other, 200);
+
+        let summary = log.summary();
+        assert_eq!(summary.total_secs, 450);
+        assert_eq!(
+            summary.top_artists,
+            vec![("Daft Punk".to_string(), 2), ("Kraftwerk".to_string(), 1)]
+        );
+        assert_eq!(summary.top_songs_month.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

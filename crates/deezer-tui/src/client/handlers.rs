@@ -203,7 +203,10 @@ impl ViewState {
             self.genres != snap.genres || self.genres_loading != snap.genres_loading;
         let nav_sync = !self.nav_synced_from_daemon && self.is_nav_or_none_overlay();
         let status_msg_changed = snap.status_msg != self.status_msg;
-        changed |= radios_changed || moods_changed || genres_changed || nav_sync;
+        let visualizer_changed = self.visualizer_active != snap.visualizer_enabled
+            || self.fft_magnitudes.as_ref() != &snap.fft_magnitudes;
+        changed |=
+            radios_changed || moods_changed || genres_changed || nav_sync || visualizer_changed;
 
         self.screen = snap.screen;
         self.active_tab = snap.active_tab;
@@ -364,6 +367,12 @@ impl ViewState {
         self.user_name = snap.user_name;
         self.is_offline = snap.is_offline;
         self.sleep_timer_remaining_secs = snap.sleep_timer_remaining_secs;
+        if self.visualizer_active != snap.visualizer_enabled {
+            self.visualizer_active = snap.visualizer_enabled;
+        }
+        if self.fft_magnitudes.as_ref() != &snap.fft_magnitudes {
+            self.fft_magnitudes = std::sync::Arc::new(snap.fft_magnitudes.clone());
+        }
 
         // Update playlists and sync into popup if playlist picker is loading
         if !snap.playlists.is_empty() {

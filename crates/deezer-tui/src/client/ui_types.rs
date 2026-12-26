@@ -45,6 +45,10 @@ pub enum PopupAction {
     ViewArtist,
     RenamePlaylist,
     DeletePlaylist,
+    ExportPlaylistM3u,
+    ExportPlaylistCsv,
+    ExportPlaylistJson,
+    ImportPlaylist,
 }
 
 /// What the popup menu is operating on.
@@ -322,7 +326,7 @@ impl PopupMenu {
     /// Build the Command Palette popup listing every command.
     pub fn command_palette() -> Self {
         let s = t();
-        let items = vec![
+        let mut items = vec![
             CommandPaletteItem {
                 label: s.nav_search.into(),
                 shortcut: " / or Ctrl+F ".into(),
@@ -549,6 +553,14 @@ impl PopupMenu {
                 command: None,
             },
         ];
+        // One palette entry per saved profile, so SwitchProfile can target it.
+        for (index, profile) in Config::load().profiles.iter().enumerate() {
+            items.push(CommandPaletteItem {
+                label: format!("{}: {}", s.switch_profile, profile.name),
+                shortcut: format!(" (profile {}) ", index + 1),
+                command: Some(Command::SwitchProfile { index }),
+            });
+        }
         Self {
             title: None,
             items: Vec::new(),
@@ -702,6 +714,26 @@ impl PopupMenu {
                 action: PopupAction::DownloadContainerOffline,
                 is_header: false,
             },
+            PopupMenuItem {
+                label: format!("{} ({})", s.export_playlist, s.export_m3u),
+                action: PopupAction::ExportPlaylistM3u,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: format!("{} ({})", s.export_playlist, s.export_csv),
+                action: PopupAction::ExportPlaylistCsv,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: format!("{} ({})", s.export_playlist, s.export_json),
+                action: PopupAction::ExportPlaylistJson,
+                is_header: false,
+            },
+            PopupMenuItem {
+                label: s.import_playlist.into(),
+                action: PopupAction::ImportPlaylist,
+                is_header: false,
+            },
         ];
         Self {
             title: Some(format!(" {} ", title)),
@@ -825,6 +857,8 @@ pub enum Overlay {
     EqSaveName { input: String, cursor: usize },
     /// Name prompt for saving the current queue as a new playlist.
     SaveQueueName { input: String, cursor: usize },
+    /// Path prompt for importing a playlist file (M3U/CSV/JSON).
+    ImportPlaylistPath { input: String, cursor: usize },
     /// Album detail view. `from_artist` is true when opened from the artist detail page.
     AlbumDetail { from_artist: bool },
     /// Artist detail view.

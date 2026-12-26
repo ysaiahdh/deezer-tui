@@ -111,6 +111,10 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
             draw_text_input_modal(frame, view, t().save_queue_prompt, input, *cursor);
             return;
         }
+        Some(Overlay::ImportPlaylistPath { input, cursor }) => {
+            draw_text_input_modal(frame, view, t().import_playlist, input, *cursor);
+            return;
+        }
         Some(Overlay::UpdateAvailable {
             version,
             download_url: _,
