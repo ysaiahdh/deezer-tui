@@ -147,17 +147,17 @@ fn draw_recent_searches(frame: &mut Frame, view: &ViewState, area: Rect) {
     ];
     let max_rows = area.height.saturating_sub(3) as usize;
     for (i, query) in view.recent_searches.iter().take(max_rows).enumerate() {
-        let selected = i == view.recent_search_selected.min(view.recent_searches.len() - 1);
+        let selected = i
+            == view
+                .recent_search_selected
+                .min(view.recent_searches.len() - 1);
         let prefix = if selected { " > " } else { "   " };
         let style = if selected {
             Theme::highlight()
         } else {
             Theme::text()
         };
-        lines.push(Line::from(Span::styled(
-            format!("{prefix}{query}"),
-            style,
-        )));
+        lines.push(Line::from(Span::styled(format!("{prefix}{query}"), style)));
     }
     let widget = Paragraph::new(lines).alignment(Alignment::Center);
     frame.render_widget(widget, area);

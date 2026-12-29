@@ -206,7 +206,7 @@ deezer-tui ctl sleep off    # disable the sleep timer
 
 ## Configuration & files
 
-Settings are stored as JSON in the platform config directory (Linux: `~/.config/deezer-tui/config.json`, using the `directories` crate for macOS/Windows paths).
+Settings are stored as JSON in the platform config directory (Linux: `~/.config/deezer-tui/config.json`, Windows: `%APPDATA%\deezer-tui\deezer-tui\config\config.json`, using the `directories` crate on macOS).
 
 | Option (`config.json`) | Purpose |
 |------------------------|---------|

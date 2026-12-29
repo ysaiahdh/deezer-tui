@@ -225,9 +225,7 @@ impl Client {
                         let next = eq
                             .custom_name
                             .as_ref()
-                            .and_then(|name| {
-                                eq.custom_presets.iter().position(|c| &c.name == name)
-                            })
+                            .and_then(|name| eq.custom_presets.iter().position(|c| &c.name == name))
                             .map(|i| (i + 1) % eq.custom_presets.len())
                             .unwrap_or(0);
                         let curve = eq.custom_presets[next].clone();
@@ -236,10 +234,7 @@ impl Client {
                     }
                     KeyCode::Char('y') => {
                         let curve = CustomEqCurve {
-                            name: eq
-                                .custom_name
-                                .clone()
-                                .unwrap_or_else(|| eq.active_label()),
+                            name: eq.custom_name.clone().unwrap_or_else(|| eq.active_label()),
                             gains: eq.gains,
                             preamp: eq.preamp,
                         };
@@ -252,9 +247,10 @@ impl Client {
                             });
                         self.view.toast = Some(match result {
                             Ok(()) => Toast::new(t().eq_exported.into(), Duration::from_secs(2)),
-                            Err(e) => {
-                                Toast::error(format!("Clipboard error: {e}"), Duration::from_secs(3))
-                            }
+                            Err(e) => Toast::error(
+                                format!("Clipboard error: {e}"),
+                                Duration::from_secs(3),
+                            ),
                         });
                         return KeyAction::Continue;
                     }
@@ -471,9 +467,8 @@ impl Client {
                             }
                             7 => {
                                 let step = 30i64 * delta as i64;
-                                audio.cache_ttl_secs = (audio.cache_ttl_secs as i64 + step)
-                                    .clamp(0, 24 * 3600)
-                                    as u64;
+                                audio.cache_ttl_secs =
+                                    (audio.cache_ttl_secs as i64 + step).clamp(0, 24 * 3600) as u64;
                             }
                             8 => {
                                 let step = 32 * 1024i64 * delta as i64;
@@ -483,17 +478,13 @@ impl Client {
                             }
                             9 => {
                                 let step = 5i64 * delta as i64;
-                                audio.cdn_backoff_secs = (audio.cdn_backoff_secs as i64 + step)
-                                    .clamp(1, 300)
-                                    as u64;
+                                audio.cdn_backoff_secs =
+                                    (audio.cdn_backoff_secs as i64 + step).clamp(1, 300) as u64;
                             }
                             10 => {
                                 let step = 256i64 * 1024 * 1024 * delta as i64;
                                 audio.offline_max_bytes = (audio.offline_max_bytes as i64 + step)
-                                    .clamp(
-                                        1024 * 1024,
-                                        1024 * 1024 * 1024 * 1024,
-                                    )
+                                    .clamp(1024 * 1024, 1024 * 1024 * 1024 * 1024)
                                     as u64;
                             }
                             _ => {}
@@ -566,9 +557,7 @@ impl Client {
                             eq.save_current_as_custom(name);
                             self.view.equalizer = eq.clone();
                             self.view.pop_overlay();
-                            return KeyAction::SendCommand(Command::SetEqualizer {
-                                settings: eq,
-                            });
+                            return KeyAction::SendCommand(Command::SetEqualizer { settings: eq });
                         }
                     }
                     KeyCode::Backspace => {

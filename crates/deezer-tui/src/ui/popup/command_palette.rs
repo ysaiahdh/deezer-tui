@@ -76,8 +76,7 @@ pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette:
             Span::raw("  "),
             Span::styled(item.label.as_str(), style),
             Span::raw(" ".repeat(
-                (inner.width as usize)
-                    .saturating_sub(item.label.chars().count().saturating_add(4)),
+                (inner.width as usize).saturating_sub(item.label.chars().count().saturating_add(4)),
             )),
             Span::styled(item.shortcut.as_str(), Theme::shortcut_key()),
         ]);

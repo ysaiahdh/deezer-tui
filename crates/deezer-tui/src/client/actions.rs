@@ -503,7 +503,8 @@ impl Client {
                 KeyAction::Continue
             }
             PaletteAction::QualityPicker => {
-                self.view.push_overlay(Overlay::QualityPicker { selected: 0 });
+                self.view
+                    .push_overlay(Overlay::QualityPicker { selected: 0 });
                 KeyAction::Continue
             }
             PaletteAction::Lyrics => {

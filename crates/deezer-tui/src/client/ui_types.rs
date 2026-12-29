@@ -332,16 +332,48 @@ impl PopupMenu {
         };
         let mut items = vec![
             item(s.nav_search, " / or Ctrl+F ", PaletteAction::FocusFilter),
-            item(s.nav_tabs, " Tab / Shift+Tab ", PaletteAction::Command(Command::NextTab)),
-            item(s.nav_categories, " h / l or Left / Right ", PaletteAction::Command(Command::NextCategory)),
-            item(s.nav_list, " j / k or Up / Down ", PaletteAction::Command(Command::SelectDown)),
-            item(s.play_pause, " Space ", PaletteAction::Command(Command::TogglePause)),
+            item(
+                s.nav_tabs,
+                " Tab / Shift+Tab ",
+                PaletteAction::Command(Command::NextTab),
+            ),
+            item(
+                s.nav_categories,
+                " h / l or Left / Right ",
+                PaletteAction::Command(Command::NextCategory),
+            ),
+            item(
+                s.nav_list,
+                " j / k or Up / Down ",
+                PaletteAction::Command(Command::SelectDown),
+            ),
+            item(
+                s.play_pause,
+                " Space ",
+                PaletteAction::Command(Command::TogglePause),
+            ),
             item(s.next, " n ", PaletteAction::Command(Command::NextTrack)),
             item(s.prev, " b ", PaletteAction::Command(Command::PrevTrack)),
-            item(s.shuffle, " s ", PaletteAction::Command(Command::ToggleShuffle)),
-            item(s.repeat, " r ", PaletteAction::Command(Command::CycleRepeat)),
-            item(s.seek_forward, " Ctrl+Right ", PaletteAction::Command(Command::SeekForward { secs: 10 })),
-            item(s.seek_backward, " Ctrl+Left ", PaletteAction::Command(Command::SeekBackward { secs: 10 })),
+            item(
+                s.shuffle,
+                " s ",
+                PaletteAction::Command(Command::ToggleShuffle),
+            ),
+            item(
+                s.repeat,
+                " r ",
+                PaletteAction::Command(Command::CycleRepeat),
+            ),
+            item(
+                s.seek_forward,
+                " Ctrl+Right ",
+                PaletteAction::Command(Command::SeekForward { secs: 10 }),
+            ),
+            item(
+                s.seek_backward,
+                " Ctrl+Left ",
+                PaletteAction::Command(Command::SeekBackward { secs: 10 }),
+            ),
             item(s.like_track, " L / Ctrl+L ", PaletteAction::ToggleLike),
             item(s.volume_up, " + / = ", PaletteAction::VolumeUp),
             item(s.volume_down, " - ", PaletteAction::VolumeDown),
@@ -362,11 +394,31 @@ impl PopupMenu {
             item(s.mini_player, " z ", PaletteAction::MiniPlayer),
             item(s.stats_title.trim(), " Ctrl+Shift+S ", PaletteAction::Stats),
             item(s.flow, " f ", PaletteAction::Command(Command::StartFlow)),
-            item(s.shuffle_favorites, " g ", PaletteAction::Command(Command::ShuffleFavorites)),
-            item(s.offline_syncing, " (toggle) ", PaletteAction::Command(Command::ToggleOfflineAutoSync)),
-            item(s.switch_profile, " (cycle) ", PaletteAction::Command(Command::CycleProfile)),
-            item(s.refresh_favorites, " R ", PaletteAction::Command(Command::RefreshFavorites)),
-            item(s.quit, " q / Ctrl+Q ", PaletteAction::Command(Command::Shutdown)),
+            item(
+                s.shuffle_favorites,
+                " g ",
+                PaletteAction::Command(Command::ShuffleFavorites),
+            ),
+            item(
+                s.offline_syncing,
+                " (toggle) ",
+                PaletteAction::Command(Command::ToggleOfflineAutoSync),
+            ),
+            item(
+                s.switch_profile,
+                " (cycle) ",
+                PaletteAction::Command(Command::CycleProfile),
+            ),
+            item(
+                s.refresh_favorites,
+                " R ",
+                PaletteAction::Command(Command::RefreshFavorites),
+            ),
+            item(
+                s.quit,
+                " q / Ctrl+Q ",
+                PaletteAction::Command(Command::Shutdown),
+            ),
             item(s.detach, " Ctrl+Z ", PaletteAction::Detach),
         ];
         // One palette entry per saved profile, so SwitchProfile can target it.
