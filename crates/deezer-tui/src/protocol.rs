@@ -720,6 +720,9 @@ pub struct DaemonSnapshot {
     // Lyrics & visualizer
     #[serde(default)]
     pub lyrics: Option<Lyrics>,
+    /// Non-fatal lyrics retrieval error (logged and shown in the lyrics view).
+    #[serde(default)]
+    pub lyrics_error: Option<String>,
     #[serde(default)]
     pub visualizer_enabled: bool,
     /// FFT magnitude spectrum (32 bins) for the visualizer, updated when audio plays.
@@ -832,6 +835,7 @@ impl Default for DaemonSnapshot {
             is_offline: false,
             sleep_timer_remaining_secs: None,
             lyrics: None,
+            lyrics_error: None,
             visualizer_enabled: false,
             fft_magnitudes: Vec::new(),
         }

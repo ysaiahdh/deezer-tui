@@ -127,6 +127,8 @@ pub struct ViewState {
     // Lyrics & visualizer (local client state)
     /// Parsed lyrics for the current track.
     pub lyrics_data: Option<deezer_core::player::lyrics::Lyrics>,
+    /// Non-fatal lyrics retrieval error, shown in the lyrics view.
+    pub lyrics_error: Option<String>,
     /// Index of the currently displayed lyrics line.
     /// Whether the visualizer FFT computation is active.
     pub visualizer_active: bool,
@@ -389,6 +391,7 @@ impl ViewState {
             user_name: snap.user_name.clone(),
             is_offline: snap.is_offline,
             lyrics_data: snap.lyrics.clone(),
+            lyrics_error: snap.lyrics_error.clone(),
             sleep_timer_remaining_secs: snap.sleep_timer_remaining_secs,
             visualizer_active: snap.visualizer_enabled,
             fft_magnitudes: Arc::new(snap.fft_magnitudes.clone()),

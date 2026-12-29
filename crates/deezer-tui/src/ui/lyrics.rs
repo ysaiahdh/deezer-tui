@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table};
+use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::client::{RowsKind, ViewState};
 use crate::i18n::t;
@@ -17,10 +17,11 @@ pub(super) fn draw_lyrics(frame: &mut Frame, view: &ViewState, selected: usize) 
     let area = frame.area();
 
     let lyrics = match &view.lyrics_data {
-        Some(l) => l,
-        None => {
-            // No lyrics loaded — show a message.
-            let popup_area = centered_rect(80, 7, area);
+        Some(l) if !l.tracks.is_empty() => l,
+        _ => {
+            // No lyrics loaded — show a message, plus a discreet error notice
+            // when the LRCLIB fallback failed.
+            let popup_area = centered_rect(80, 8, area);
             frame.render_widget(Clear, popup_area);
             view.record_modal(popup_area);
             let block = Block::default()
@@ -28,30 +29,22 @@ pub(super) fn draw_lyrics(frame: &mut Frame, view: &ViewState, selected: usize) 
                 .border_style(Theme::border_focused())
                 .style(Style::default().bg(Theme::surface()))
                 .title(t().lyrics_view_title);
+            let inner = block.inner(popup_area);
             frame.render_widget(block, popup_area);
-            let msg = Paragraph::new(Span::styled(s.lyrics_no_lyrics, Theme::dim()))
-                .alignment(Alignment::Center);
-            frame.render_widget(msg, popup_area);
+            let mut lines = vec![Line::from(Span::styled(s.lyrics_no_lyrics, Theme::dim()))];
+            if let Some(err) = &view.lyrics_error {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(err.as_str(), Theme::dim())));
+            }
+            let msg = Paragraph::new(Text::from(lines))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true });
+            frame.render_widget(msg, inner);
             return;
         }
     };
 
     let tracks = &lyrics.tracks;
-    if tracks.is_empty() {
-        let popup_area = centered_rect(80, 7, area);
-        frame.render_widget(Clear, popup_area);
-        view.record_modal(popup_area);
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Theme::border_focused())
-            .style(Style::default().bg(Theme::surface()))
-            .title(t().lyrics_view_title);
-        frame.render_widget(block, popup_area);
-        let msg = Paragraph::new(Span::styled(s.lyrics_no_lyrics, Theme::dim()))
-            .alignment(Alignment::Center);
-        frame.render_widget(msg, popup_area);
-        return;
-    }
 
     // Clamp selection.
     let selected = selected.min(tracks.len() - 1);

@@ -1467,9 +1467,22 @@ impl Client {
             _ => return KeyAction::Continue,
         };
 
+        // Close keys must work even while lyrics are loading or unavailable.
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('y') | KeyCode::Char('q') => {
+                self.view.pop_overlay();
+                return KeyAction::Continue;
+            }
+            _ => {}
+        }
+
         let tracks = match &self.view.lyrics_data {
-            Some(l) => &l.tracks,
-            None => return KeyAction::Continue,
+            Some(l) if !l.tracks.is_empty() => &l.tracks,
+            _ => {
+                return self
+                    .player_control_action(key.code)
+                    .unwrap_or(KeyAction::Continue);
+            }
         };
 
         match key.code {
@@ -1491,11 +1504,6 @@ impl Client {
                 let max = tracks.len().saturating_sub(1);
                 let new_sel = (selected + 1).min(max);
                 self.view.overlay = Some(Overlay::Lyrics { selected: new_sel });
-                KeyAction::Continue
-            }
-            // Escape closes the lyrics view.
-            KeyCode::Esc | KeyCode::Char('y') => {
-                self.view.pop_overlay();
                 KeyAction::Continue
             }
             // Player controls stay active.

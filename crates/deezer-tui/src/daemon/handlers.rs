@@ -975,6 +975,7 @@ impl Daemon {
             Command::GetLyrics { track_id } => {
                 // Fetch lyrics for the currently playing track (or the given id
                 // if it matches). Uses cached metadata from player_state.
+                self.lyrics_error = None;
                 let track = self
                     .player_state
                     .lock()
@@ -995,6 +996,12 @@ impl Daemon {
             }
             Command::ToggleVisualizer => {
                 self.visualizer_enabled = !self.visualizer_enabled;
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.set_visualizer_enabled(self.visualizer_enabled);
+                }
+                if !self.visualizer_enabled {
+                    self.fft_magnitudes.clear();
+                }
             }
             Command::Shutdown => {
                 // Handled in the main loop
@@ -1229,6 +1236,7 @@ impl Daemon {
             user_name: self.user_name.clone(),
             is_offline: self.is_offline,
             lyrics: self.lyrics.clone(),
+            lyrics_error: self.lyrics_error.clone(),
             visualizer_enabled: self.visualizer_enabled,
             fft_magnitudes: self.fft_magnitudes.clone(),
         }

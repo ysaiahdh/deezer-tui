@@ -367,6 +367,7 @@ pub struct Daemon {
 
     // Lyrics & visualizer
     lyrics: Option<Lyrics>,
+    lyrics_error: Option<String>,
     visualizer_enabled: bool,
     /// Latest FFT magnitude spectrum (32 bins) for the visualizer.
     fft_magnitudes: Vec<f32>,
@@ -571,6 +572,7 @@ impl Daemon {
             track_generation: 0,
             consecutive_skip_count: 0,
             lyrics: None,
+            lyrics_error: None,
             visualizer_enabled: false,
             fft_magnitudes: Vec::new(),
             stats_logged_for: None,
@@ -656,8 +658,9 @@ impl Daemon {
                 self.config.output_device.clone(),
                 self.config.crossfade_secs,
             ) {
-                Ok(engine) => {
+                Ok(mut engine) => {
                     engine.set_volume(self.config.volume);
+                    engine.set_visualizer_enabled(self.visualizer_enabled);
                     self.engine = Some(engine);
                 }
                 Err(e) => {

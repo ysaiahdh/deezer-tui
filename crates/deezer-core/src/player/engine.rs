@@ -86,10 +86,16 @@ impl Seek for AudioInput {
 
 type BoxSource = Box<dyn Source<Item = i16> + Send>;
 
+/// Maximum number of PCM samples kept for FFT visualization (a power of two
+/// above the FFT window; older samples are dropped once the buffer grows past
+/// twice this size).
+const PCM_CAPTURE_CAP: usize = 8192;
+
 /// Source that tees each sample into a shared buffer for FFT visualization.
 struct TappingSource {
     inner: BoxSource,
     samples: Arc<std::sync::Mutex<Vec<i16>>>,
+    enabled: Arc<AtomicBool>,
 }
 
 impl rodio::source::Source for TappingSource {
@@ -119,7 +125,15 @@ impl Iterator for TappingSource {
 
     fn next(&mut self) -> Option<i16> {
         let sample = self.inner.next()?;
-        self.samples.lock().unwrap().push(sample);
+        if self.enabled.load(Ordering::Relaxed) {
+            if let Ok(mut samples) = self.samples.lock() {
+                if samples.len() >= PCM_CAPTURE_CAP * 2 {
+                    let excess = samples.len() - PCM_CAPTURE_CAP;
+                    samples.drain(..excess);
+                }
+                samples.push(sample);
+            }
+        }
         Some(sample)
     }
 }
@@ -279,7 +293,7 @@ pub struct PlayerEngine {
     /// PCM samples captured for FFT visualization.
     pcm_samples: Arc<std::sync::Mutex<Vec<i16>>>,
     /// Whether the audio visualizer is enabled (client requests it).
-    visualizer_enabled: bool,
+    visualizer_enabled: Arc<AtomicBool>,
     queued: Option<QueuedTrack>,
     crossfade_secs: f32,
     output_device: Option<String>,
@@ -315,7 +329,7 @@ impl PlayerEngine {
             backing: None,
             fading: Vec::new(),
             pcm_samples: Arc::new(std::sync::Mutex::new(Vec::new())),
-            visualizer_enabled: false,
+            visualizer_enabled: Arc::new(AtomicBool::new(false)),
             queued: None,
             crossfade_secs: crossfade_secs.clamp(0.0, 12.0),
             output_device,
@@ -331,8 +345,16 @@ impl PlayerEngine {
     }
 
     /// Enable or disable the audio visualizer (FFT computation).
+    ///
+    /// Takes effect immediately on the currently playing source: every decoded
+    /// source is wrapped with [`TappingSource`], which checks this flag on each
+    /// sample. Clearing the buffer on every toggle avoids displaying stale
+    /// samples after re-enabling.
     pub fn set_visualizer_enabled(&mut self, enabled: bool) {
-        self.visualizer_enabled = enabled;
+        self.visualizer_enabled.store(enabled, Ordering::Relaxed);
+        if let Ok(mut samples) = self.pcm_samples.lock() {
+            samples.clear();
+        }
     }
 
     /// Decoder chain for `audio`: normalization → equalizer → speed/balance/mono
@@ -371,6 +393,11 @@ impl PlayerEngine {
             inner: source,
             cancelled: Arc::clone(cancelled),
         });
+        let source: BoxSource = Box::new(TappingSource {
+            inner: source,
+            samples: Arc::clone(&self.pcm_samples),
+            enabled: Arc::clone(&self.visualizer_enabled),
+        });
         Ok((source, fade, rate, stream))
     }
 
@@ -390,14 +417,14 @@ impl PlayerEngine {
             AudioInput::Stream(s) => AudioBacking::Stream(s.handle()),
         };
         let fade = FadeHandle::new(1.0);
-        let (mut source, sample_rate) = self.decode(audio, fade.clone())?;
-        // Tap samples for FFT visualization when enabled.
-        if self.visualizer_enabled {
-            source = Box::new(TappingSource {
-                inner: source,
-                samples: Arc::clone(&self.pcm_samples),
-            });
-        }
+        let (source, sample_rate) = self.decode(audio, fade.clone())?;
+        // Always tap decoded samples; `TappingSource` only records while the
+        // visualizer flag is enabled, so toggling mid-track works instantly.
+        let source: BoxSource = Box::new(TappingSource {
+            inner: source,
+            samples: Arc::clone(&self.pcm_samples),
+            enabled: Arc::clone(&self.visualizer_enabled),
+        });
         self.cancel_queued();
         self.clear_fading();
 

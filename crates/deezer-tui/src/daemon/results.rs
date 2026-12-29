@@ -1,4 +1,5 @@
 use super::*;
+use tracing::warn;
 
 impl Daemon {
     pub(super) fn process_async_results(&mut self) {
@@ -29,8 +30,9 @@ impl Daemon {
                         self.config.output_device.clone(),
                         self.config.crossfade_secs,
                     ) {
-                        Ok(engine) => {
+                        Ok(mut engine) => {
                             engine.set_volume(self.config.volume);
+                            engine.set_visualizer_enabled(self.visualizer_enabled);
                             self.engine = Some(engine);
                         }
                         Err(e) => {
@@ -744,13 +746,17 @@ impl Daemon {
                     let parsed = deezer_core::player::lyrics::parse_lrc(&lrc);
                     self.status_msg = Some(t().fmt_loaded(parsed.tracks.len()));
                     self.lyrics = Some(parsed);
+                    self.lyrics_error = None;
                 }
                 AsyncResult::LyricsUnavailable => {
                     self.lyrics = None;
+                    self.lyrics_error = None;
                     self.status_msg = Some(t().no_album_info.into());
                 }
                 AsyncResult::LyricsError(err) => {
-                    self.status_msg = Some(t().fmt_error(t().status_track_error, &err));
+                    warn!(err = %err, "lyrics fetch failed");
+                    self.lyrics = None;
+                    self.lyrics_error = Some(err);
                 }
                 AsyncResult::TrackFetchError { err, generation } => {
                     // Ignore stale errors from a previous track request

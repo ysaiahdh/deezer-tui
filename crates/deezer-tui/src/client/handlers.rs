@@ -207,8 +207,14 @@ impl ViewState {
         let status_msg_changed = snap.status_msg != self.status_msg;
         let visualizer_changed = self.visualizer_active != snap.visualizer_enabled
             || self.fft_magnitudes.as_ref() != &snap.fft_magnitudes;
-        changed |=
-            radios_changed || moods_changed || genres_changed || nav_sync || visualizer_changed;
+        let lyrics_changed =
+            self.lyrics_data != snap.lyrics || self.lyrics_error != snap.lyrics_error;
+        changed |= radios_changed
+            || moods_changed
+            || genres_changed
+            || nav_sync
+            || visualizer_changed
+            || lyrics_changed;
 
         self.screen = snap.screen;
         self.active_tab = snap.active_tab;
@@ -380,6 +386,12 @@ impl ViewState {
         }
         if self.fft_magnitudes.as_ref() != &snap.fft_magnitudes {
             self.fft_magnitudes = std::sync::Arc::new(snap.fft_magnitudes.clone());
+        }
+        if self.lyrics_data != snap.lyrics {
+            self.lyrics_data = snap.lyrics.clone();
+        }
+        if self.lyrics_error != snap.lyrics_error {
+            self.lyrics_error = snap.lyrics_error.clone();
         }
 
         // Update playlists and sync into popup if playlist picker is loading
