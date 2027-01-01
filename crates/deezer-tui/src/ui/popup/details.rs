@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table};
+use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table};
 
 use crate::client::{RowsKind, ViewState};
 use crate::i18n::t;
@@ -30,6 +30,7 @@ pub(super) fn draw_playlist_detail(
             view.record_modal(popup_area);
             let block = Block::default()
                 .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
                 .border_style(Theme::border_focused())
                 .style(Style::default().bg(Theme::surface()))
                 .title(t().playlist)
@@ -64,6 +65,7 @@ pub(super) fn draw_playlist_detail(
     let title = format!(" {} ", detail.title);
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(title)
@@ -116,6 +118,7 @@ pub(super) fn draw_playlist_detail(
         let is_typing = view.playlist_detail_filter_typing;
         let input_block = Block::default()
             .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
             .border_style(if is_typing {
                 Theme::border_focused()
             } else {
@@ -279,6 +282,7 @@ pub(super) fn draw_waiting_list(frame: &mut Frame, view: &ViewState, selected: u
     let title = s.waiting_list_title(queue.len());
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(title)
@@ -414,6 +418,7 @@ pub(super) fn draw_offline_detail(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(view.offline_detail_title(playlist, index))
@@ -435,6 +440,7 @@ pub(super) fn draw_offline_detail(
     let is_typing = view.offline_detail_filter_typing;
     let input_block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(if is_typing {
             Theme::border_focused()
         } else {

@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph};
 
 use crate::client::{fuzzy_match, CommandPalette, RowsKind, ViewState};
 use crate::i18n::t;
@@ -20,6 +20,7 @@ pub(super) fn draw_command_palette(frame: &mut Frame, view: &ViewState, palette:
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(t().command_palette)

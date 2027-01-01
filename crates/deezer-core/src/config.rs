@@ -356,6 +356,17 @@ mod tests {
     }
 
     #[test]
+    fn theme_round_trips_through_config_file() {
+        let path = temp_config("theme");
+        Config::update_at(&path, |c| c.theme = Some("liquid_glass".into())).unwrap();
+        assert_eq!(
+            Config::load_from(&path).theme.as_deref(),
+            Some("liquid_glass")
+        );
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn save_leaves_no_temporary_file_behind() {
         let path = temp_config("atomic");
         Config::default().save_to(&path).unwrap();

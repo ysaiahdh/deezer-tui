@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use crate::client::{ClickTarget, PopupMenu, RowsKind, ViewState};
 use crate::i18n::t;
@@ -24,6 +24,7 @@ pub(super) fn draw_text_input_modal(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(title)
@@ -57,6 +58,7 @@ pub(super) fn draw_confirm_remove_favorite(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.confirm_remove_favorite_title)
@@ -126,6 +128,7 @@ pub(super) fn draw_track_info(frame: &mut Frame, view: &ViewState, popup: &Popup
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(spaced_title(t().track_info))
@@ -193,6 +196,7 @@ pub(super) fn draw_update_available(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.update_available_title)
@@ -254,6 +258,7 @@ pub(super) fn draw_updating(frame: &mut Frame, version: &str, progress_msg: &str
     let title = format!(" {} v{} ", s.update_available_title.trim(), version);
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(title)

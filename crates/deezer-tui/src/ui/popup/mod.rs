@@ -77,6 +77,17 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
         return;
     }
 
+    // Lyrics needs mutable access to ViewState so auto-follow can keep the
+    // focused line in sync with playback. Draw it before borrowing the overlay
+    // for the rest of the match; the popup (if any) renders on top below.
+    let lyrics_state = match &view.overlay {
+        Some(Overlay::Lyrics { selected, manual }) => Some((*selected, *manual)),
+        _ => None,
+    };
+    if let Some((selected, manual)) = lyrics_state {
+        draw_lyrics(frame, view, selected, manual);
+    }
+
     // Overlays take priority over track popups
     match &view.overlay {
         Some(Overlay::Settings { selected }) => {
@@ -168,13 +179,8 @@ pub fn draw(frame: &mut Frame, view: &mut ViewState) {
             draw_waiting_list(frame, view, sel);
             // Don't return — let the popup (context menu) render on top if open
         }
-        Some(Overlay::Lyrics { selected }) => {
-            // Dim the background behind the lyrics view.
-            if view.popup.is_none() {
-                draw_backdrop(frame, protect);
-            }
-            draw_lyrics(frame, view, *selected);
-            // Don't return — let the popup (context menu) render on top if open
+        Some(Overlay::Lyrics { .. }) => {
+            // Already drawn above with mutable view state; let a popup render on top.
         }
         Some(Overlay::Visualizer) => {
             if view.popup.is_none() {
@@ -297,7 +303,7 @@ fn draw_backdrop(frame: &mut Frame, protect: Option<Rect>) {
         }
     }
     let full = frame.area();
-    let y_end = full.bottom().saturating_sub(super::PLAYER_BAR_HEIGHT);
+    let y_end = full.bottom().saturating_sub(super::player_bar_height());
     let buf = frame.buffer_mut();
     for y in full.top()..y_end {
         for x in full.left()..full.right() {
@@ -335,15 +341,18 @@ fn draw_toast(frame: &mut Frame, message: &str, is_error: bool) {
     }
     let height = 1;
     let x = area.x + area.width.saturating_sub(width).saturating_sub(1);
-    // Keep the toast above the 4-row player bar, but stay inside tiny terminals.
-    let above_bar = area.height.saturating_sub(super::PLAYER_BAR_HEIGHT + 1);
+    // Keep the toast above the player bar (and its bottom-margin gap in
+    // Liquid Glass), while staying inside tiny terminals.
+    let above_bar = area
+        .height
+        .saturating_sub(super::player_bar_height() + 1 + u16::from(Theme::rounded_ui()));
     let y = area.y + above_bar.min(area.height.saturating_sub(height));
 
     let toast_area = Rect::new(x, y, width, height);
     frame.render_widget(Clear, toast_area);
 
     let (marker, color) = if is_error {
-        (" ! ", Color::Red)
+        (" ! ", Theme::error())
     } else {
         (" ✓ ", Theme::success())
     };
@@ -359,8 +368,11 @@ fn draw_toast(frame: &mut Frame, message: &str, is_error: bool) {
 /// stops the dim pass (which excludes those rows) from leaving a modal's bottom
 /// rows undimmed.
 fn modal_area(area: Rect) -> Rect {
+    if Theme::rounded_ui() {
+        return super::main_content_rect(area);
+    }
     Rect {
-        height: area.height.saturating_sub(super::PLAYER_BAR_HEIGHT),
+        height: area.height.saturating_sub(super::player_bar_height()),
         ..area
     }
 }

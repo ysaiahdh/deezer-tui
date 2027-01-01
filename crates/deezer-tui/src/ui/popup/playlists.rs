@@ -1,7 +1,7 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{
-    Block, Borders, Cell, Clear, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState,
-    Table,
+    Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Scrollbar, ScrollbarOrientation,
+    ScrollbarState, Table,
 };
 
 use crate::client::{fuzzy_match, ClickTarget, RowsKind, ViewState};
@@ -47,6 +47,7 @@ pub(super) fn draw_playlist_picker(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(t().add_to_playlist_fmt(track_title))
@@ -128,6 +129,7 @@ fn draw_playlist_filter_input(frame: &mut Frame, filter_input: &str, is_typing: 
     let s = t();
     let input_block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(if is_typing {
             Theme::border_focused()
         } else {
@@ -174,6 +176,7 @@ pub(super) fn draw_confirm_delete_playlist(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.confirm_delete_playlist_title)

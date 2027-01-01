@@ -1,6 +1,6 @@
 use deezer_core::api::models::{DisplayItem, ItemKind};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 use crate::client::{ClickTarget, InputMode, RowsKind, ViewState};
 use crate::i18n::t;
@@ -65,49 +65,49 @@ fn all_detail(item: &DisplayItem) -> String {
 pub fn draw(frame: &mut Frame, view: &mut ViewState, area: Rect) {
     let has_results = !view.search_display.is_empty() || view.search_loading;
 
+    let gap = u16::from(Theme::rounded_ui());
     if has_results {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3), // Search input
-                Constraint::Length(1), // Category menu
-                Constraint::Min(3),    // Results table
+                Constraint::Length(3),   // Search input
+                Constraint::Length(gap), // Breathing room
+                Constraint::Length(1),   // Category menu
+                Constraint::Length(gap), // Breathing room
+                Constraint::Min(3),      // Results table
             ])
             .split(area);
 
         draw_search_input(frame, view, chunks[0]);
-        draw_category_menu(frame, view, chunks[1]);
-        draw_results_table(frame, view, chunks[2]);
+        draw_category_menu(frame, view, chunks[2]);
+        draw_results_table(frame, view, chunks[4]);
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3), // Search input
-                Constraint::Min(3),    // Results table (logo or empty msg)
+                Constraint::Length(3),   // Search input
+                Constraint::Length(gap), // Breathing room
+                Constraint::Min(3),      // Results table (logo or empty msg)
             ])
             .split(area);
 
         draw_search_input(frame, view, chunks[0]);
-        draw_results_table(frame, view, chunks[1]);
+        draw_results_table(frame, view, chunks[2]);
     }
 }
 
 fn draw_search_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     let s = t();
     let is_typing = view.input_mode == InputMode::Typing;
-    let input_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(if is_typing {
-            Theme::border_focused()
-        } else {
-            Theme::border()
-        })
-        .title(common::shortcut_line(if is_typing {
+    let input_block = common::filter_block(
+        common::shortcut_line(if is_typing {
             s.search_title_typing
         } else {
             s.search_title_normal
-        }))
-        .title_style(Theme::title());
+        }),
+        is_typing,
+    );
+    let inner = input_block.inner(area);
 
     let input_text = if view.search_input.is_empty() && !is_typing {
         Span::styled(s.search_placeholder, Theme::dim())
@@ -120,8 +120,8 @@ fn draw_search_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     view.record_click(area, ClickTarget::FilterInput);
 
     if is_typing {
-        let cursor_x = area.x + 1 + view.search_input.len() as u16;
-        let cursor_y = area.y + 1;
+        let cursor_x = inner.x + view.search_input.len() as u16;
+        let cursor_y = inner.y;
         frame.set_cursor_position(Position::new(cursor_x, cursor_y));
     }
 }
@@ -243,22 +243,19 @@ fn draw_results_table(frame: &mut Frame, view: &mut ViewState, area: Rect) {
 
     let title = s.results_title(view.search_display.len());
     let widths = column_widths(view.search_category);
+    let block = common::table_block(title, None);
+    let inner = block.inner(area);
     let table = Table::new(rows, widths)
         .header(header)
-        .block(
-            Block::default()
-                .borders(Borders::NONE)
-                .title(title)
-                .title_style(Theme::title()),
-        )
+        .block(block)
         .row_highlight_style(Theme::highlight())
         .highlight_symbol("");
 
     let mut table_state = view.table_state(RowsKind::Tab, view.search_selected);
     frame.render_stateful_widget(table, area, &mut table_state);
     view.record_rows(
-        area,
-        2, // title + header
+        inner,
+        common::table_rows_top(),
         table_state.offset(),
         view.search_display.len(),
         RowsKind::Tab,

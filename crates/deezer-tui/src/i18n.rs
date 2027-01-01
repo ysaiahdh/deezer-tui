@@ -374,7 +374,8 @@ pub struct Strings {
     // --- Lyrics & Visualizer ---
     pub lyrics_view_title: &'static str,
     pub lyrics_no_lyrics: &'static str,
-    pub lyrics_seeking_hint: &'static str,
+    pub lyrics_hint_seek: &'static str,
+    pub lyrics_hint_navigate: &'static str,
     pub visualizer_title: &'static str,
     pub visualizer_enabled_hint: &'static str,
     pub visualizer_disabled_hint: &'static str,
@@ -1105,7 +1106,8 @@ static EN: Strings = Strings {
 
     lyrics_view_title: " synchronized lyrics ",
     lyrics_no_lyrics: "No lyrics available for this track",
-    lyrics_seeking_hint: "Press Enter on a line to seek to it",
+    lyrics_hint_seek: "Seek",
+    lyrics_hint_navigate: "Navigate",
     visualizer_title: " audio visualizer ",
     visualizer_enabled_hint: "Visualizer on — press Esc to close",
     visualizer_disabled_hint: "Visualizer off — press V to enable",
@@ -1537,7 +1539,8 @@ static FR: Strings = Strings {
 
     lyrics_view_title: " paroles synchronisées ",
     lyrics_no_lyrics: "Aucune paroles disponible pour ce titre",
-    lyrics_seeking_hint: "Appuyez sur Entrée sur une ligne pour seek",
+    lyrics_hint_seek: "Seek",
+    lyrics_hint_navigate: "Naviguer",
     visualizer_title: " visualiseur audio ",
     visualizer_enabled_hint: "Visualiseur activé — appuyez sur Échap pour fermer",
     visualizer_disabled_hint: "Visualiseur désactivé — appuyez sur V pour activer",
@@ -1969,7 +1972,8 @@ static ES: Strings = Strings {
 
     lyrics_view_title: " Letras sincronizadas ",
     lyrics_no_lyrics: "No hay letras disponibles para esta canción",
-    lyrics_seeking_hint: "Presiona Enter en una línea para seek",
+    lyrics_hint_seek: "Buscar",
+    lyrics_hint_navigate: "Navegar",
     visualizer_title: " visualizador de audio ",
     visualizer_enabled_hint: "Visualizador activado — presiona Esc para cerrar",
     visualizer_disabled_hint: "Visualizador desactivado — presiona V para activar",
@@ -2401,7 +2405,8 @@ static PT: Strings = Strings {
 
     lyrics_view_title: " Letras sincronizadas ",
     lyrics_no_lyrics: "Não há letras disponíveis para esta música",
-    lyrics_seeking_hint: "Pressione Enter em uma linha para seek",
+    lyrics_hint_seek: "Buscar",
+    lyrics_hint_navigate: "Navegar",
     visualizer_title: " visualizador de áudio ",
     visualizer_enabled_hint: "Visualizador ativado — pressione Esc para fechar",
     visualizer_disabled_hint: "Visualizador desativado — pressione V para ativar",
@@ -2833,7 +2838,8 @@ static DE: Strings = Strings {
 
     lyrics_view_title: " Synchronisierte Liedtexte ",
     lyrics_no_lyrics: "Keine Liedtexte für diesen Titel verfügbar",
-    lyrics_seeking_hint: "Drücken Sie Enter auf einer Zeile, um zu seeken",
+    lyrics_hint_seek: "Suchen",
+    lyrics_hint_navigate: "Navigieren",
     visualizer_title: " Audio-Visualizer ",
     visualizer_enabled_hint: "Visualizer aktiviert — drücken Sie Esc zum Schließen",
     visualizer_disabled_hint: "Visualizer deaktiviert — drücken Sie V zum Aktivieren",

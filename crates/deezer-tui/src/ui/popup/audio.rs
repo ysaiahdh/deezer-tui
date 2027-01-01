@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph};
 
 use crate::client::{RowsKind, ViewState};
 use crate::i18n::t;
@@ -72,6 +72,7 @@ pub(super) fn draw_audio(frame: &mut Frame, view: &ViewState, selected: usize) {
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(spaced_title(s.settings_audio))

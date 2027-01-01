@@ -1,31 +1,37 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 use crate::client::{ClickTarget, RowsKind, ViewState};
 use crate::i18n::t;
 use crate::protocol::OfflineCategory;
 use crate::theme::Theme;
-use crate::ui::common;
-use crate::ui::common::{shortcut_hint, shortcut_line, track_status, STATUS_WIDTH};
+use crate::ui::common::{
+    self, filter_block, shortcut_hint, shortcut_line, table_block, table_rows_top, track_status,
+    STATUS_WIDTH,
+};
 
 pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
+    let gap = u16::from(Theme::rounded_ui());
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // Category menu
             Constraint::Length(1), // Spacer
             Constraint::Length(3), // Filter input
-            Constraint::Min(3),    // Content table
+            Constraint::Length(gap),
+            Constraint::Min(3), // Content table
         ])
         .split(area);
+    let filter_idx = 2;
+    let content_idx = 3 + gap as usize;
 
     draw_category_menu(frame, view, chunks[0]);
-    draw_filter_input(frame, view, chunks[2]);
+    draw_filter_input(frame, view, chunks[filter_idx]);
 
     match view.offline_category {
-        OfflineCategory::Tracks => draw_tracks_table(frame, view, chunks[3]),
-        OfflineCategory::Albums => draw_albums_table(frame, view, chunks[3]),
-        OfflineCategory::Playlists => draw_playlists_table(frame, view, chunks[3]),
+        OfflineCategory::Tracks => draw_tracks_table(frame, view, chunks[content_idx]),
+        OfflineCategory::Albums => draw_albums_table(frame, view, chunks[content_idx]),
+        OfflineCategory::Playlists => draw_playlists_table(frame, view, chunks[content_idx]),
     }
 }
 
@@ -45,19 +51,15 @@ fn draw_category_menu(frame: &mut Frame, view: &ViewState, area: Rect) {
 fn draw_filter_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     let s = t();
     let is_typing = view.offline_filter_typing;
-    let input_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(if is_typing {
-            Theme::border_focused()
-        } else {
-            Theme::border()
-        })
-        .title(shortcut_line(if is_typing {
+    let input_block = filter_block(
+        shortcut_line(if is_typing {
             s.favorites_filter_typing
         } else {
             s.favorites_filter_normal
-        }))
-        .title_style(Theme::title());
+        }),
+        is_typing,
+    );
+    let inner = input_block.inner(area);
 
     let input_text = if view.offline_filter_input.is_empty() && !is_typing {
         Span::styled(s.offline_filter_placeholder, Theme::dim())
@@ -70,8 +72,8 @@ fn draw_filter_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     view.record_click(area, ClickTarget::FilterInput);
 
     if is_typing {
-        let cursor_x = area.x + 1 + view.offline_filter_input.len() as u16;
-        let cursor_y = area.y + 1;
+        let cursor_x = inner.x + view.offline_filter_input.len() as u16;
+        let cursor_y = inner.y;
         frame.set_cursor_position(Position::new(cursor_x, cursor_y));
     }
 }
@@ -143,6 +145,8 @@ fn draw_tracks_table(frame: &mut Frame, view: &ViewState, area: Rect) {
         s.offline_category_label(OfflineCategory::Tracks),
         filtered.len()
     );
+    let block = table_block(title, None);
+    let inner = block.inner(area);
     let table = Table::new(
         rows,
         [
@@ -154,19 +158,14 @@ fn draw_tracks_table(frame: &mut Frame, view: &ViewState, area: Rect) {
         ],
     )
     .header(header)
-    .block(
-        Block::default()
-            .borders(Borders::NONE)
-            .title(title)
-            .title_style(Theme::title()),
-    )
+    .block(block)
     .row_highlight_style(Theme::highlight())
     .highlight_symbol("");
     let mut table_state = view.table_state(RowsKind::Tab, selected);
     frame.render_stateful_widget(table, area, &mut table_state);
     view.record_rows(
-        area,
-        2, // title + header
+        inner,
+        table_rows_top(),
         table_state.offset(),
         filtered.len(),
         RowsKind::Tab,
@@ -273,6 +272,8 @@ fn render_list(
     let mut hint_spans = shortcut_hint(t().hint_open_tracks).spans;
     hint_spans.push(Span::raw(" "));
     let hint = Line::from(hint_spans);
+    let block = table_block(title, Some(hint.alignment(Alignment::Right)));
+    let inner = block.inner(area);
     let table = Table::new(
         rows,
         [
@@ -282,21 +283,14 @@ fn render_list(
         ],
     )
     .header(header)
-    .block(
-        Block::default()
-            .borders(Borders::NONE)
-            .title(title)
-            .title_style(Theme::title())
-            .title_top(hint.alignment(Alignment::Right)),
-    )
+    .block(block)
     .row_highlight_style(Theme::highlight())
     .highlight_symbol("> ");
-
     let mut table_state = view.table_state(RowsKind::Tab, view.offline_list_selected());
     frame.render_stateful_widget(table, area, &mut table_state);
     view.record_rows(
-        area,
-        2, // title + header
+        inner,
+        table_rows_top(),
         table_state.offset(),
         row_count,
         RowsKind::Tab,

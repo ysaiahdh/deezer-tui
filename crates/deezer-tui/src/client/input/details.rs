@@ -1463,7 +1463,7 @@ impl Client {
     /// Handle key events in the lyrics (LRC) overlay.
     fn handle_lyrics_key(&mut self, key: KeyEvent) -> KeyAction {
         let selected = match self.view.overlay {
-            Some(Overlay::Lyrics { selected }) => selected,
+            Some(Overlay::Lyrics { selected, .. }) => selected,
             _ => return KeyAction::Continue,
         };
 
@@ -1490,20 +1490,30 @@ impl Client {
             KeyCode::Enter => {
                 if let Some(line) = tracks.get(selected) {
                     let secs = line.start_secs as u64;
+                    // Resume auto-follow once the seek lands.
+                    if let Some(Overlay::Lyrics { manual, .. }) = self.view.overlay.as_mut() {
+                        *manual = false;
+                    }
                     return KeyAction::SendCommand(Command::SeekAbsolute { secs });
                 }
                 KeyAction::Continue
             }
-            // j/k or Up/Down: move between lines.
+            // j/k or Up/Down: move between lines and take manual control.
             code if self.view.is_nav_up(code) => {
                 let new_sel = selected.saturating_sub(1);
-                self.view.overlay = Some(Overlay::Lyrics { selected: new_sel });
+                self.view.overlay = Some(Overlay::Lyrics {
+                    selected: new_sel,
+                    manual: true,
+                });
                 KeyAction::Continue
             }
             code if self.view.is_nav_down(code) => {
                 let max = tracks.len().saturating_sub(1);
                 let new_sel = (selected + 1).min(max);
-                self.view.overlay = Some(Overlay::Lyrics { selected: new_sel });
+                self.view.overlay = Some(Overlay::Lyrics {
+                    selected: new_sel,
+                    manual: true,
+                });
                 KeyAction::Continue
             }
             // Player controls stay active.

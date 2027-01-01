@@ -14,18 +14,9 @@ pub(super) fn draw_visualizer(frame: &mut Frame, view: &ViewState) {
     let s = t();
     let area = frame.area();
 
-    // Keep the 2-row tab bar visible at the top and the 4-row player bar at
-    // the bottom; the visualizer lives in the content area between them.
-    const TAB_BAR_HEIGHT: u16 = 2;
-    let top = TAB_BAR_HEIGHT.min(area.height);
-    let remaining = area.height.saturating_sub(top);
-    let bottom = super::PLAYER_BAR_HEIGHT.min(remaining);
-    let visible = Rect::new(
-        area.x,
-        area.y.saturating_add(top),
-        area.width,
-        remaining.saturating_sub(bottom),
-    );
+    // Keep the tab bar visible at the top and the player bar at the bottom;
+    // the visualizer lives in the content area between them.
+    let visible = super::main_content_rect(area);
     if visible.width == 0 || visible.height == 0 {
         return;
     }

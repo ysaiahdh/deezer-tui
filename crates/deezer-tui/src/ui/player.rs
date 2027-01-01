@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Gauge, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Gauge, Padding, Paragraph};
 
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
 
@@ -7,11 +7,63 @@ use crate::client::{ClickTarget, ViewState};
 use crate::i18n::t;
 use crate::theme::Theme;
 
+/// Draw a one-row progress/volume bar with a glacier-to-lavender fill.
+/// The optional label is centered over the bar without disturbing the gradient.
+fn draw_gradient_bar(frame: &mut Frame, area: Rect, ratio: f64, label: &str) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let ratio = ratio.clamp(0.0, 1.0);
+    let filled = (f64::from(area.width) * ratio).round() as u16;
+    let track = Theme::progress_bg();
+    {
+        let buf = frame.buffer_mut();
+        for dx in 0..area.width {
+            let Some(cell) = buf.cell_mut((area.x + dx, area.y)) else {
+                continue;
+            };
+            cell.set_symbol(" ");
+            let color = if dx < filled {
+                // Spread the full glacier → lavender ramp across the filled
+                // portion, so the accent stays visible at any level.
+                let t = if filled <= 1 {
+                    0.0
+                } else {
+                    f64::from(dx) / f64::from(filled - 1)
+                };
+                Theme::gradient_color(t)
+            } else {
+                track
+            };
+            cell.set_bg(color);
+        }
+    }
+    if !label.is_empty() {
+        let style = Style::default()
+            .fg(Color::Rgb(255, 255, 255))
+            .add_modifier(Modifier::BOLD);
+        frame.render_widget(
+            Paragraph::new(Span::styled(label.to_string(), style)).alignment(Alignment::Center),
+            area,
+        );
+    }
+}
+
 pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::TOP)
-        .border_style(Theme::border())
-        .style(Style::default().bg(Theme::surface()));
+    let glass = Theme::rounded_ui();
+    let block = if glass {
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Theme::border_focused())
+            .style(Style::default().bg(Theme::surface()))
+            .padding(Padding::new(1, 1, 0, 0))
+    } else {
+        Block::default()
+            .borders(Borders::TOP)
+            .border_style(Theme::border())
+            .style(Style::default().bg(Theme::surface()))
+    };
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -111,8 +163,14 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
     // Progress bar + volume (right)
     let s = t();
     let vol_pct = (view.volume * 100.0) as u8;
-    let vol_rest = format!(" {}: {vol_pct}% ", s.vol);
-    let vol_width = (1 + 3 + vol_rest.len()) as u16; // " " + "+/-" chip + rest
+    let pct_text = format!("{vol_pct}%");
+    let vol_bar_width: u16 = 8;
+    let vol_width = if glass {
+        1 + 3 + 1 + vol_bar_width + 1 + pct_text.len() as u16 + 1
+    } else {
+        let vol_rest = format!(" {}: {vol_pct}% ", s.vol);
+        (1 + 3 + vol_rest.len()) as u16 // " " + "+/-" chip + rest
+    };
 
     let progress_chunks = Layout::default()
         .direction(Direction::Horizontal)
@@ -127,28 +185,62 @@ pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
         let s = rem % 60;
         time_label.push_str(&format!(" ⏱ {m:02}:{s:02}"));
     }
-    let progress = Gauge::default()
-        .gauge_style(
-            Style::default()
-                .fg(Theme::progress_fill())
-                .bg(Theme::progress_bg()),
-        )
-        .ratio(ratio)
-        .label(time_label);
     let progress_rect = progress_chunks[0];
+    if glass {
+        draw_gradient_bar(frame, progress_rect, ratio, &time_label);
+    } else {
+        let progress = Gauge::default()
+            .gauge_style(
+                Style::default()
+                    .fg(Theme::progress_fill())
+                    .bg(Theme::progress_bg()),
+            )
+            .ratio(ratio)
+            .label(time_label);
+        frame.render_widget(progress, progress_rect);
+    }
     view.progress_bar_rect.set(Some(progress_rect));
-    frame.render_widget(progress, progress_rect);
     view.record_click(progress_rect, ClickTarget::ProgressBar(progress_rect));
 
-    let vol_line = Line::from(vec![
-        Span::raw(" "),
-        Span::styled("+/-", Theme::shortcut_key()),
-        Span::styled(vol_rest, Theme::dim()),
-    ]);
-    frame.render_widget(
-        Paragraph::new(vol_line).alignment(Alignment::Right),
-        progress_chunks[1],
-    );
+    if glass {
+        let vol_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(1),
+                Constraint::Length(3),
+                Constraint::Length(1),
+                Constraint::Length(vol_bar_width.min(progress_chunks[1].width)),
+                Constraint::Length(1),
+                Constraint::Length(pct_text.len() as u16),
+                Constraint::Length(1),
+            ])
+            .split(progress_chunks[1]);
+        frame.render_widget(
+            Paragraph::new(Span::styled("+/-", Theme::shortcut_key())),
+            vol_chunks[1],
+        );
+        draw_gradient_bar(frame, vol_chunks[3], f64::from(view.volume), "");
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                pct_text,
+                Style::default()
+                    .fg(Theme::text_color())
+                    .add_modifier(Modifier::BOLD),
+            )),
+            vol_chunks[5],
+        );
+    } else {
+        let vol_rest = format!(" {}: {vol_pct}% ", s.vol);
+        let vol_line = Line::from(vec![
+            Span::raw(" "),
+            Span::styled("+/-", Theme::shortcut_key()),
+            Span::styled(vol_rest, Theme::dim()),
+        ]);
+        frame.render_widget(
+            Paragraph::new(vol_line).alignment(Alignment::Right),
+            progress_chunks[1],
+        );
+    }
     view.record_click(progress_chunks[1], ClickTarget::VolumeBar);
 
     // Controls line + Flow button (right)
@@ -306,16 +398,20 @@ pub fn draw_mini(frame: &mut Frame, view: &ViewState, area: Rect) {
         height: 1,
     };
     let ratio = view.progress_percent().min(1.0);
-    let progress = Gauge::default()
-        .gauge_style(
-            Style::default()
-                .fg(Theme::progress_fill())
-                .bg(Theme::progress_bg()),
-        )
-        .ratio(ratio)
-        .label(view.format_position());
+    if Theme::rounded_ui() {
+        draw_gradient_bar(frame, progress_rect, ratio, &view.format_position());
+    } else {
+        let progress = Gauge::default()
+            .gauge_style(
+                Style::default()
+                    .fg(Theme::progress_fill())
+                    .bg(Theme::progress_bg()),
+            )
+            .ratio(ratio)
+            .label(view.format_position());
+        frame.render_widget(progress, progress_rect);
+    }
     view.progress_bar_rect.set(Some(progress_rect));
-    frame.render_widget(progress, progress_rect);
     view.record_click(progress_rect, ClickTarget::ProgressBar(progress_rect));
 
     if area.height < 3 {

@@ -1,7 +1,7 @@
 use ratatui::prelude::*;
 use ratatui::widgets::{
-    Block, Borders, Clear, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
-    ScrollbarState,
+    Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Scrollbar,
+    ScrollbarOrientation, ScrollbarState,
 };
 
 use crate::client::ViewState;
@@ -95,6 +95,7 @@ pub(super) fn draw_help_overlay(frame: &mut Frame, view: &ViewState, scroll: usi
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.keyboard_shortcuts)
@@ -239,6 +240,7 @@ pub(super) fn draw_info_overlay(frame: &mut Frame, view: &ViewState, scroll: usi
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.about_title)

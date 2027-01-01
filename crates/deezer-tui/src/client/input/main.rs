@@ -507,7 +507,10 @@ impl Client {
                 if matches!(self.view.overlay, Some(Overlay::Lyrics { .. })) {
                     self.view.pop_overlay();
                 } else {
-                    self.view.push_overlay(Overlay::Lyrics { selected: 0 });
+                    self.view.push_overlay(Overlay::Lyrics {
+                        selected: 0,
+                        manual: false,
+                    });
                 }
                 KeyAction::Continue
             }

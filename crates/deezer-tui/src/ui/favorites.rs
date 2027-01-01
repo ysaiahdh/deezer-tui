@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 use crate::client::{ClickTarget, RowsKind, ViewState};
 use crate::i18n::t;
@@ -9,27 +9,44 @@ use crate::ui::common;
 use crate::ui::common::{shortcut_line, track_status, STATUS_WIDTH};
 
 pub fn draw(frame: &mut Frame, view: &ViewState, area: Rect) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1), // Category menu
-            Constraint::Length(2), // Shuffle button
-            Constraint::Length(3), // Filter input
-            Constraint::Min(3),    // Favorites table
-        ])
-        .split(area);
+    let glass = Theme::rounded_ui();
+    let chunks = if glass {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1), // Category menu
+                Constraint::Length(1), // Gap
+                Constraint::Length(1), // Shuffle button
+                Constraint::Length(1), // Gap
+                Constraint::Length(3), // Filter input
+                Constraint::Length(1), // Gap
+                Constraint::Min(3),    // Favorites table
+            ])
+            .split(area)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1), // Category menu
+                Constraint::Length(2), // Shuffle button
+                Constraint::Length(3), // Filter input
+                Constraint::Min(3),    // Favorites table
+            ])
+            .split(area)
+    };
+    let (shuffle_idx, filter_idx, table_idx) = if glass { (2, 4, 6) } else { (1, 2, 3) };
 
     // Category menu
     draw_category_menu(frame, view, chunks[0]);
 
     // Shuffle button
-    draw_shuffle_button(frame, view, chunks[1]);
+    draw_shuffle_button(frame, view, chunks[shuffle_idx]);
 
     // Filter input
-    draw_filter_input(frame, view, chunks[2]);
+    draw_filter_input(frame, view, chunks[filter_idx]);
 
     // Favorites table
-    draw_favorites_table(frame, view, chunks[3]);
+    draw_favorites_table(frame, view, chunks[table_idx]);
 }
 
 fn draw_category_menu(frame: &mut Frame, view: &ViewState, area: Rect) {
@@ -74,19 +91,15 @@ fn draw_shuffle_button(frame: &mut Frame, view: &ViewState, area: Rect) {
 fn draw_filter_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     let s = t();
     let is_typing = view.favorites_filter_typing;
-    let input_block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(if is_typing {
-            Theme::border_focused()
-        } else {
-            Theme::border()
-        })
-        .title(shortcut_line(if is_typing {
+    let input_block = common::filter_block(
+        shortcut_line(if is_typing {
             s.favorites_filter_typing
         } else {
             s.favorites_filter_normal
-        }))
-        .title_style(Theme::title());
+        }),
+        is_typing,
+    );
+    let inner = input_block.inner(area);
 
     let input_text = if view.favorites_filter_input.is_empty() && !is_typing {
         Span::styled(s.favorites_filter_placeholder, Theme::dim())
@@ -99,8 +112,8 @@ fn draw_filter_input(frame: &mut Frame, view: &ViewState, area: Rect) {
     view.record_click(area, ClickTarget::FilterInput);
 
     if is_typing {
-        let cursor_x = area.x + 1 + view.favorites_filter_input.len() as u16;
-        let cursor_y = area.y + 1;
+        let cursor_x = inner.x + view.favorites_filter_input.len() as u16;
+        let cursor_y = inner.y;
         frame.set_cursor_position(Position::new(cursor_x, cursor_y));
     }
 }
@@ -171,6 +184,8 @@ fn draw_favorites_table(frame: &mut Frame, view: &ViewState, area: Rect) {
         .collect();
 
     let title = s.favorites_category_title(view.favorites_category, items.len());
+    let block = common::table_block(title, None);
+    let inner = block.inner(area);
     let table = Table::new(
         rows,
         [
@@ -182,20 +197,15 @@ fn draw_favorites_table(frame: &mut Frame, view: &ViewState, area: Rect) {
         ],
     )
     .header(header)
-    .block(
-        Block::default()
-            .borders(Borders::NONE)
-            .title(title)
-            .title_style(Theme::title()),
-    )
+    .block(block)
     .row_highlight_style(Theme::highlight())
     .highlight_symbol("");
 
     let mut table_state = view.table_state(RowsKind::Tab, selected);
     frame.render_stateful_widget(table, area, &mut table_state);
     view.record_rows(
-        area,
-        2, // title + header
+        inner,
+        common::table_rows_top(),
         table_state.offset(),
         items.len(),
         RowsKind::Tab,

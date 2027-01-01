@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState};
 
 use crate::client::{PopupMenu, RowsKind, ViewState};
 use crate::theme::Theme;
@@ -35,6 +35,7 @@ pub(super) fn draw_main_menu(frame: &mut Frame, view: &ViewState, popup: &PopupM
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(title)

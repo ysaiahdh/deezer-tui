@@ -384,6 +384,7 @@ impl PopupMenu {
             item(s.playing_menu, " Ctrl+Space ", PaletteAction::PlayingMenu),
             item(s.help, " ? ", PaletteAction::Help),
             item(s.settings, " Ctrl+O ", PaletteAction::Settings),
+            item(s.settings_themes, "", PaletteAction::Themes),
             item(s.info, " i ", PaletteAction::Info),
             item(s.equalizer, " e ", PaletteAction::ToggleEqualizer),
             item(s.help_eq_editor, " E ", PaletteAction::EqualizerEditor),
@@ -707,6 +708,7 @@ pub enum PaletteAction {
     PlayingMenu,
     Help,
     Settings,
+    Themes,
     Info,
     ToggleEqualizer,
     EqualizerEditor,
@@ -785,8 +787,9 @@ pub enum Overlay {
         download_url: String,
         selected: usize,
     },
-    /// Synchronized lyrics view (LRC). `selected` is the focused line.
-    Lyrics { selected: usize },
+    /// Synchronized lyrics view (LRC). `selected` is the focused line;
+    /// `manual` is true once the user moved the cursor away from auto-follow.
+    Lyrics { selected: usize, manual: bool },
     /// Full-screen audio visualizer (FFT).
     Visualizer,
     /// Update in progress (downloading/installing).

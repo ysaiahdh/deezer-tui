@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use crate::client::ViewState;
 use crate::i18n::t;
@@ -37,6 +37,7 @@ pub(super) fn draw_equalizer(frame: &mut Frame, view: &ViewState, column: usize)
     frame.render_widget(Clear, popup_area);
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(spaced_title(s.settings_equalizer))

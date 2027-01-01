@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, Paragraph};
 
 use crate::client::{ClickTarget, RowsKind, ViewState};
 use crate::i18n::t;
@@ -42,6 +42,7 @@ pub(super) fn draw_settings_overlay(frame: &mut Frame, view: &ViewState, selecte
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.settings)
@@ -117,6 +118,7 @@ pub(super) fn draw_theme_picker(frame: &mut Frame, view: &ViewState, selected: u
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(s.themes)
@@ -220,6 +222,7 @@ pub(super) fn draw_language_picker(frame: &mut Frame, view: &ViewState, selected
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(spaced_title(t().settings_language))
@@ -269,6 +272,7 @@ pub(super) fn draw_quality_picker(frame: &mut Frame, view: &ViewState, selected:
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(spaced_title(t().settings_quality))

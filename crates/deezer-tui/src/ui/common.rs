@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph};
 use ratatui::Frame;
 
 use std::cell::Cell;
@@ -13,6 +13,66 @@ use deezer_core::player::state::PlaybackStatus;
 
 /// Blank columns drawn between two category labels.
 const CATEGORY_GAP: u16 = 2;
+
+/// A frame around a text/filter input. Liquid Glass turns it into a rounded
+/// frosted card with inner horizontal padding; other themes keep the classic
+/// square border.
+pub fn filter_block(title: Line<'static>, focused: bool) -> Block<'static> {
+    let border = if focused {
+        Theme::border_focused()
+    } else {
+        Theme::border()
+    };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(border)
+        .title(title)
+        .title_style(Theme::title());
+    if Theme::rounded_ui() {
+        block
+            .border_type(BorderType::Rounded)
+            .style(Style::default().bg(Theme::surface()))
+            .padding(Padding::new(1, 1, 0, 0))
+    } else {
+        block
+    }
+}
+
+/// A card around a table. Liquid Glass frames it as a floating rounded panel
+/// with inner padding; other themes keep the borderless title-only header.
+pub fn table_block(title: impl Into<String>, hint: Option<Line<'static>>) -> Block<'static> {
+    let title = title.into();
+    let mut block = if Theme::rounded_ui() {
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Theme::border())
+            .style(Style::default().bg(Theme::surface()))
+            .padding(Padding::new(1, 1, 0, 0))
+            .title(format!(" {} ", title.trim()))
+            .title_style(Theme::title())
+    } else {
+        Block::default()
+            .borders(Borders::NONE)
+            .title(title)
+            .title_style(Theme::title())
+    };
+    if let Some(hint) = hint {
+        block = block.title_top(hint.alignment(Alignment::Right));
+    }
+    block
+}
+
+/// Number of table rows to skip before the first data row (`record_rows`).
+/// Classic tables draw their title on the first row (title + header = 2); the
+/// glass card moves the title onto the border, leaving just the header row.
+pub fn table_rows_top() -> u16 {
+    if Theme::rounded_ui() {
+        1
+    } else {
+        2
+    }
+}
 
 /// Draw the centered row of category chips shared by the tab pages, and record
 /// each label as clickable.

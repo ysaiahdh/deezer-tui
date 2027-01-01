@@ -484,6 +484,17 @@ impl Client {
                 self.view.push_overlay(Overlay::Settings { selected: 0 });
                 KeyAction::Continue
             }
+            PaletteAction::Themes => {
+                let current = Theme::current();
+                self.view.prev_theme = Some(current);
+                let idx = ThemeId::ALL
+                    .iter()
+                    .position(|&theme| theme == current)
+                    .unwrap_or(0);
+                self.view
+                    .push_overlay(Overlay::ThemePicker { selected: idx });
+                KeyAction::Continue
+            }
             PaletteAction::Info => {
                 self.view.push_overlay(Overlay::Info { scroll: 0 });
                 KeyAction::Continue
@@ -508,7 +519,10 @@ impl Client {
                 KeyAction::Continue
             }
             PaletteAction::Lyrics => {
-                self.view.push_overlay(Overlay::Lyrics { selected: 0 });
+                self.view.push_overlay(Overlay::Lyrics {
+                    selected: 0,
+                    manual: false,
+                });
                 KeyAction::Continue
             }
             PaletteAction::Visualizer => {
@@ -1056,7 +1070,7 @@ impl Client {
                 _ => return None,
             },
             RowsKind::Lyrics => match view.overlay {
-                Some(Overlay::Lyrics { selected }) => selected,
+                Some(Overlay::Lyrics { selected, .. }) => selected,
                 _ => return None,
             },
             RowsKind::OfflineDetail => match view.overlay {
@@ -1249,8 +1263,9 @@ impl Client {
                 None
             }
             RowsKind::Lyrics => {
-                if let Some(Overlay::Lyrics { selected }) = self.view.overlay.as_mut() {
+                if let Some(Overlay::Lyrics { selected, manual }) = self.view.overlay.as_mut() {
                     *selected = index;
+                    *manual = true;
                 }
                 None
             }
