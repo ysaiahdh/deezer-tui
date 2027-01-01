@@ -178,6 +178,13 @@ pub struct ViewState {
     pub cover_image: Option<StatefulProtocol>,
     /// URL of the currently loaded cover image (to avoid re-fetching).
     pub cover_image_url: String,
+    /// Palette derived from the current track's cover art (Liquid Glass only,
+    /// client-side). `None` when no track is loaded or the cover is still
+    /// loading — the theme then falls back to its static glacier/lavender colors.
+    pub adaptive_palette: Option<AdaptivePalette>,
+    /// Cover URL the adaptive palette was (being) derived from, so the same
+    /// album is never fetched/extracted twice.
+    pub palette_url: String,
     /// Screen rect where the real cover image was last drawn, so overlays can
     /// dim the background around it without touching the image cells (dimming
     /// sixel/kitty image cells corrupts the artwork). `None` when no image.
@@ -427,6 +434,8 @@ impl ViewState {
             progress_bar_rect: Cell::new(None),
             cover_image: None,
             cover_image_url: String::new(),
+            adaptive_palette: None,
+            palette_url: String::new(),
             cover_image_area: None,
             login_button_area: Cell::new(None),
             click: RefCell::default(),

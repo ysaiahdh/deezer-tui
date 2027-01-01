@@ -2,6 +2,8 @@ use std::cell::Cell;
 
 use ratatui::style::{Color, Modifier, Style};
 
+use crate::adaptive_color::AdaptivePalette;
+
 /// Available themes inspired by Deezer's official app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeId {
@@ -94,6 +96,10 @@ thread_local! {
     static CURRENT_THEME: Cell<ThemeId> = const { Cell::new(ThemeId::DarkPurple) };
     /// Background transparency: 0 = fully opaque, 100 = fully transparent (terminal default bg).
     static BG_TRANSPARENCY: Cell<u8> = const { Cell::new(0) };
+    /// Optional palette derived from the current track's cover art.
+    /// Consulted by the Liquid Glass theme only; `None` falls back to the
+    /// static glacier/lavender palette.
+    static ADAPTIVE_PALETTE: Cell<Option<AdaptivePalette>> = const { Cell::new(None) };
 }
 
 /// Deezer-inspired color palette with dynamic theme support.
@@ -122,6 +128,26 @@ impl Theme {
         BG_TRANSPARENCY.with(|c| c.get())
     }
 
+    /// Publish (or clear, with `None`) the palette derived from the current
+    /// track's cover art. Only Liquid Glass consumes it.
+    pub fn set_adaptive_palette(palette: Option<AdaptivePalette>) {
+        ADAPTIVE_PALETTE.with(|c| c.set(palette));
+    }
+
+    /// The adaptive palette currently published, if any.
+    pub fn adaptive_palette() -> Option<AdaptivePalette> {
+        ADAPTIVE_PALETTE.with(|c| c.get())
+    }
+
+    /// `Some` when the active theme should use cover-derived colors.
+    fn glass_palette() -> Option<AdaptivePalette> {
+        if Self::current() == ThemeId::LiquidGlass {
+            Self::adaptive_palette()
+        } else {
+            None
+        }
+    }
+
     /// Whether background transparency is on. Transparency is a toggle: only a
     /// fully transparent background (`Color::Reset`) actually reveals the
     /// terminal — intermediate values just dim, so they aren't offered.
@@ -144,6 +170,9 @@ impl Theme {
     // ── Color accessors ──────────────────────────────────────────
 
     pub fn primary() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.accent;
+        }
         match Self::current() {
             ThemeId::Crimson => Color::Rgb(220, 40, 60),
             ThemeId::Emerald => Color::Rgb(46, 204, 113),
@@ -163,6 +192,9 @@ impl Theme {
     }
 
     pub fn secondary() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.secondary;
+        }
         match Self::current() {
             ThemeId::Crimson => Color::Rgb(255, 107, 107),
             ThemeId::Emerald => Color::Rgb(0, 210, 255),
@@ -215,6 +247,9 @@ impl Theme {
     }
 
     pub fn surface() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.surface;
+        }
         match Self::current() {
             ThemeId::Crimson => Color::Rgb(58, 20, 20),
             ThemeId::Emerald => Color::Rgb(20, 48, 34),
@@ -235,6 +270,9 @@ impl Theme {
 
     /// Raised surface used for selected rows, active pills and highlighted cards.
     pub fn surface_elevated() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.surface_elevated;
+        }
         match Self::current() {
             ThemeId::LiquidGlass => Color::Rgb(26, 42, 64),
             _ => Self::surface(),
@@ -242,6 +280,9 @@ impl Theme {
     }
 
     pub fn border_color() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.border;
+        }
         match Self::current() {
             ThemeId::Crimson => Color::Rgb(90, 58, 58),
             ThemeId::Emerald => Color::Rgb(58, 90, 74),
@@ -260,6 +301,9 @@ impl Theme {
     }
 
     pub fn border_focused_color() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.border_focused;
+        }
         match Self::current() {
             // Liquid Glass: bright frosted highlight.
             ThemeId::LiquidGlass => Color::Rgb(148, 226, 255),
@@ -286,6 +330,9 @@ impl Theme {
     }
 
     pub fn progress_bg() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.progress_bg;
+        }
         match Self::current() {
             ThemeId::LiquidGlass => Color::Rgb(22, 34, 52),
             _ => Color::Rgb(50, 50, 50),
@@ -316,6 +363,9 @@ impl Theme {
     }
 
     pub fn tab_active_color() -> Color {
+        if let Some(p) = Self::glass_palette() {
+            return p.border_focused;
+        }
         match Self::current() {
             ThemeId::LiquidGlass => Color::Rgb(148, 226, 255),
             _ => Self::primary(),
@@ -489,5 +539,48 @@ mod tests {
         assert!(!Theme::rounded_ui());
         assert_eq!(Theme::surface_elevated(), Theme::surface());
         assert_eq!(Theme::gradient_color(0.5), Theme::primary());
+    }
+
+    #[test]
+    fn liquid_glass_adaptive_palette_overrides_glass_colors() {
+        Theme::set(ThemeId::LiquidGlass);
+        Theme::set_adaptive_palette(None);
+
+        let palette = AdaptivePalette {
+            accent: Color::Rgb(255, 100, 80),
+            secondary: Color::Rgb(120, 200, 255),
+            surface: Color::Rgb(18, 8, 6),
+            surface_elevated: Color::Rgb(28, 12, 10),
+            border: Color::Rgb(90, 40, 30),
+            border_focused: Color::Rgb(255, 190, 175),
+            progress_bg: Color::Rgb(24, 10, 8),
+        };
+        Theme::set_adaptive_palette(Some(palette));
+
+        assert_eq!(Theme::primary(), Color::Rgb(255, 100, 80));
+        assert_eq!(Theme::secondary(), Color::Rgb(120, 200, 255));
+        assert_eq!(Theme::surface(), Color::Rgb(18, 8, 6));
+        assert_eq!(Theme::surface_elevated(), Color::Rgb(28, 12, 10));
+        assert_eq!(Theme::border_color(), Color::Rgb(90, 40, 30));
+        assert_eq!(Theme::border_focused_color(), Color::Rgb(255, 190, 175));
+        assert_eq!(Theme::tab_active_color(), Color::Rgb(255, 190, 175));
+        assert_eq!(Theme::progress_bg(), Color::Rgb(24, 10, 8));
+        // Gradient interpolates accent → secondary.
+        assert_eq!(Theme::gradient_color(0.0), Color::Rgb(255, 100, 80));
+        assert_eq!(Theme::gradient_color(1.0), Color::Rgb(120, 200, 255));
+        // The global background stays transparent (terminal acrylic).
+        assert_eq!(Theme::bg(), Color::Reset);
+
+        // Other themes ignore the adaptive palette.
+        Theme::set(ThemeId::DarkPurple);
+        assert_eq!(Theme::primary(), Color::Rgb(162, 0, 255));
+        assert_eq!(Theme::surface(), Color::Rgb(30, 30, 30));
+
+        // Clearing falls back to the default glacier/lavender palette.
+        Theme::set(ThemeId::LiquidGlass);
+        Theme::set_adaptive_palette(None);
+        assert_eq!(Theme::primary(), Color::Rgb(125, 211, 252));
+        assert_eq!(Theme::secondary(), Color::Rgb(196, 181, 253));
+        assert_eq!(Theme::surface(), Color::Rgb(14, 22, 34));
     }
 }

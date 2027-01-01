@@ -1,3 +1,4 @@
+mod adaptive_color;
 mod client;
 mod completions;
 mod daemon;

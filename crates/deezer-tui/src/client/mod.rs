@@ -38,6 +38,7 @@ use deezer_core::player::eq::{CustomEqCurve, EqPreset, EqSettings, EQ_BAND_COUNT
 use deezer_core::player::state::{PlaybackStatus, RepeatMode};
 use deezer_core::SortOrder;
 
+use crate::adaptive_color::AdaptivePalette;
 use crate::i18n::{self, t, Locale};
 use crate::release_notes::{self, NoteLine};
 use deezer_core::offline::OfflineTrack;
@@ -106,6 +107,10 @@ pub struct Client {
     picker: Picker,
     image_tx: mpsc::UnboundedSender<(String, image::DynamicImage)>,
     image_rx: mpsc::UnboundedReceiver<(String, image::DynamicImage)>,
+    /// Adaptive-palette channel: background tasks send `(cover_url, palette)`
+    /// once the cover of the current track has been decoded and analyzed.
+    palette_tx: mpsc::UnboundedSender<(String, AdaptivePalette)>,
+    palette_rx: mpsc::UnboundedReceiver<(String, AdaptivePalette)>,
     /// Cache of downloaded images by URL, cleared when leaving overlay pages.
     image_cache: HashMap<String, image::DynamicImage>,
     /// Cell and time of the last left click, for double-click detection.
@@ -158,6 +163,7 @@ impl Client {
         let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
 
         let (image_tx, image_rx) = mpsc::unbounded_channel();
+        let (palette_tx, palette_rx) = mpsc::unbounded_channel();
 
         let (server_tx, server_rx) = mpsc::unbounded_channel();
         tokio::spawn(async move {
@@ -185,6 +191,8 @@ impl Client {
             picker,
             image_tx,
             image_rx,
+            palette_tx,
+            palette_rx,
             image_cache: HashMap::new(),
             last_click: None,
             last_terminal_title: String::new(),
@@ -517,6 +525,22 @@ impl Client {
                     self.view.cover_image = Some(proto);
                     needs_redraw = true;
                 }
+            }
+
+            // Check for completed adaptive-palette extractions (current track's
+            // cover). Stale URLs (track changed mid-flight) are dropped.
+            while let Ok((url, palette)) = self.palette_rx.try_recv() {
+                if url == self.view.palette_url {
+                    self.view.adaptive_palette = Some(palette);
+                    Theme::set_adaptive_palette(Some(palette));
+                    needs_redraw = true;
+                }
+            }
+
+            // Refresh the adaptive palette for the current track: fetch +
+            // extract at most once per cover URL, reset when no track is loaded.
+            if self.maybe_fetch_track_palette() {
+                needs_redraw = true;
             }
 
             // Check for update availability (background check result)

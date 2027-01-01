@@ -93,6 +93,66 @@ impl Client {
         true
     }
 
+    /// Cover URL of the currently playing track (same CDN pattern as MPRIS/SMTC),
+    /// or `None` when no track is loaded or it has no album picture.
+    fn current_track_cover_url(view: &ViewState) -> Option<String> {
+        let track = view.current_track.as_ref()?;
+        if track.album_picture.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "https://e-cdns-images.dzcdn.net/images/cover/{}/256x256-000000-80-0-0.jpg",
+            track.album_picture
+        ))
+    }
+
+    /// Fetch the current track's cover and extract the adaptive Liquid Glass
+    /// palette from it. Runs at most once per cover URL (same album between
+    /// two tracks is not re-fetched); resets the palette when no track is
+    /// loaded. Returns true when the palette state changed.
+    pub(super) fn maybe_fetch_track_palette(&mut self) -> bool {
+        let url = match Self::current_track_cover_url(&self.view) {
+            Some(u) => u,
+            None => {
+                // No track (or no cover): fall back to the default Liquid Glass
+                // palette and forget the previous source.
+                let changed = self.view.adaptive_palette.take().is_some();
+                self.view.palette_url.clear();
+                if changed {
+                    Theme::set_adaptive_palette(None);
+                }
+                return changed;
+            }
+        };
+
+        if url == self.view.palette_url {
+            return false; // Already loaded, loading, or unchanged cover
+        }
+
+        // Mark as in-flight before spawning (prevents duplicate fetches).
+        self.view.palette_url = url.clone();
+
+        let tx = self.palette_tx.clone();
+        tokio::spawn(async move {
+            match reqwest::get(&url).await {
+                Ok(resp) => {
+                    if let Ok(bytes) = resp.bytes().await {
+                        if let Ok(img) = image::load_from_memory(&bytes) {
+                            // Extraction is cheap on the thumbnail-sized image;
+                            // done here (off the render thread) once per cover.
+                            let palette = crate::adaptive_color::extract(&img);
+                            let _ = tx.send((url, palette));
+                        }
+                    }
+                }
+                Err(e) => {
+                    debug!("Failed to fetch track cover for palette: {e}");
+                }
+            }
+        });
+        true
+    }
+
     /// Build the window/tab title for a track: `deezer-tui: ▶ ♥ Title — Artist`.
     /// The heart is only present when the track is one of the user's favorites.
     ///

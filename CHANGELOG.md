@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Liquid Glass : les couleurs du thème s'adaptent à la pochette du morceau en cours (accent, reflets et surfaces verre teintés)
 - Mini Wrapped : stats locales d'écoute (artistes et titres préférés, temps total) accessibles avec Ctrl+Shift+S
 - Raccourcis `c` / `C` : copier l'URL Deezer ou le lien Markdown `[Artiste - Titre](url)` du morceau/album sélectionné dans le presse-papiers
 - R (ailleurs que dans Favoris) : lancer une radio depuis le titre ou l'artiste sélectionné

@@ -1,5 +1,5 @@
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::client::ViewState;
 use crate::i18n::t;
@@ -33,11 +33,14 @@ pub(super) fn draw_visualizer(frame: &mut Frame, view: &ViewState) {
         );
         frame.render_widget(Clear, popup_area);
         view.record_modal(popup_area);
-        let block = Block::default()
+        let mut block = Block::default()
             .borders(Borders::ALL)
             .border_style(Theme::border_focused())
             .style(Style::default().bg(Theme::surface()))
             .title(t().visualizer_title);
+        if Theme::rounded_ui() {
+            block = block.border_type(BorderType::Rounded);
+        }
         let inner = block.inner(popup_area);
         frame.render_widget(block, popup_area);
         let msg = Paragraph::new(Span::styled(s.visualizer_disabled_hint, Theme::dim()))
@@ -48,11 +51,14 @@ pub(super) fn draw_visualizer(frame: &mut Frame, view: &ViewState) {
     }
 
     frame.render_widget(Clear, visible);
-    let block = Block::default()
+    let mut block = Block::default()
         .borders(Borders::ALL)
         .border_style(Theme::border_focused())
         .style(Style::default().bg(Theme::surface()))
         .title(t().visualizer_title);
+    if Theme::rounded_ui() {
+        block = block.border_type(BorderType::Rounded);
+    }
     let inner = block.inner(visible);
     frame.render_widget(block, visible);
     if inner.width == 0 || inner.height == 0 {
